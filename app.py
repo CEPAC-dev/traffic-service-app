@@ -172,7 +172,7 @@ def init():
         if generated_password:
             print(f"[TrafficLens] First-run admin created: admin@demo.com / {admin_password}  "
                   "(shown once; set TRAFFICLENS_ADMIN_PASSWORD to choose your own)", flush=True)
-    bundled_network = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Kwait Links.zip")
+    bundled_network = os.path.join(os.path.dirname(os.path.abspath(__file__)), "support", "Kwait Links.zip")
     setup_done = c.execute("SELECT 1 FROM settings WHERE key='bundled_network_setup_v2'").fetchone()
     network_row = c.execute("SELECT value FROM settings WHERE key='network'").fetchone()
     cfg = json.loads(network_row[0]) if network_row else {}

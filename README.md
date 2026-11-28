@@ -43,7 +43,7 @@ After the provider job completes, its raw response is retained for admin review 
 - **Tests on GitHub:** `.github/workflows/tests.yml` runs the whole test suite on every push and pull request.
 
 ## Traffic volumes: files per client
-Each request that includes Volumes gets its own folder, `instance/volume_runs/client-<client id>/REQ-<request id>/`, holding that request's MATLAB input workbook and result workbook. `Inquiries_12-10-2026.xlsx` is only a read-only template (headers); no request is ever written back to it, so no workbook mixes clients. Volumes are rounded to whole vehicles per hour and the lane count must be a whole number from 1 to 12. The admin can download a request's result workbook from the request page; the client gets a **Download Volumes workbook** link on their result page after the admin approves the volumes. Before approving, the admin sees warnings for negative, zero, or implausibly high per-lane volumes.
+Each request that includes Volumes gets its own folder, `instance/volume_runs/client-<client id>/REQ-<request id>/`, holding that request's MATLAB input workbook and result workbook. `support/Inquiries_12-10-2026.xlsx` is only a read-only template (headers); no request is ever written back to it, so no workbook mixes clients. Volumes are rounded to whole vehicles per hour and the lane count must be a whole number from 1 to 12. The admin can download a request's result workbook from the request page; the client gets a **Download Volumes workbook** link on their result page after the admin approves the volumes. Before approving, the admin sees warnings for negative, zero, or implausibly high per-lane volumes.
 
 ## Road-link search and requests
 On the study page, search road links by partial text from any network attribute. Results are paginated and can be selected directly on the map.
@@ -55,7 +55,7 @@ The result page presents a technical summary immediately below the map, followed
 Clients and admins can view in-app notifications. To receive browser/device notifications, the user must grant permission on the Notifications page; the browser must support notifications, the site must be served over HTTPS (localhost is supported), and TrafficLens must remain open to poll for new alerts.
 
 ## Road network (Admin > Network)
-The bundled `Kwait Links.zip` road network is connected automatically on first start when no other network has been configured. It contains 2,117 road links; `NUMLANES`, `V0PRT`, and `CAPPRT` are matched to lanes, free-flow speed, and capacity.
+The bundled `support/Kwait Links.zip` road network is connected automatically on first start when no other network has been configured. It contains 2,117 road links; `NUMLANES`, `V0PRT`, and `CAPPRT` are matched to lanes, free-flow speed, and capacity.
 You can still upload a Shapefile (.zip), GeoJSON or GeoPackage of road links in Admin > Network and match its columns (lanes, speed limit, capacity, road name).
 Static services the network can answer are filled in automatically when a client sends a request. Free flow time and speed are excluded from that lookup because they now use the holiday-based Directions API workflow:
 all answered = Completed, some answered = Processing (client already sees them), none = Pending.

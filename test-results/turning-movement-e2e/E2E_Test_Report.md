@@ -14,8 +14,8 @@ No application code, equations, database records, or existing project data were 
 | Check | Finding |
 |---|---|
 | Local app availability | Connections to the supplied local pages at ports 5059 and 5068 were refused. There was no running page to use for a real UI workflow or screen recording. |
-| Road network file | `Kwait Links.zip` contains 2,117 GIS road-link features in EPSG:20438. It contains lane/speed-limit and traffic-model attributes, but its `SPEED` field has no populated values. No four-arm candidate was accepted as verified from this file. |
-| Volume input workbook | `Inquiries_12-10-2026.xlsx` has four data rows, without link IDs, hours, or source/provenance. These rows were not treated as real measurements. |
+| Road network file | `support/Kwait Links.zip` contains 2,117 GIS road-link features in EPSG:20438. It contains lane/speed-limit and traffic-model attributes, but its `SPEED` field has no populated values. No four-arm candidate was accepted as verified from this file. |
+| Volume input workbook | `support/Inquiries_12-10-2026.xlsx` has four data rows, without link IDs, hours, or source/provenance. These rows were not treated as real measurements. |
 | MATLAB | MATLAB R2024a and a 32×11 `Models` matrix are present. The runner requires validated per-hour `R`, `Lanes`, `FFS`, and `Actual Speed` inputs; availability of the software does not establish that the real inputs exist. |
 | Eight-link group workflow | The grouped service accepts exactly eight links for one period with Traffic volumes. Link pairs map to East (1–2), North (3–4), West (5–6), and South (7–8); each pair must have one entry and one exit. The request route does not verify that all eight geometries meet at one intersection, so that must be checked independently. |
 | Result interpretation | The algorithm estimates movements from entering/leaving volumes and turn ratings. It is not a field counter. Real-world validation requires independent observed counts for each movement. |

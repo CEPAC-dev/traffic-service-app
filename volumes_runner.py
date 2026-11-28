@@ -12,8 +12,9 @@ from openpyxl import load_workbook
 
 
 APP_DIR = Path(__file__).resolve().parent
-INPUT_TEMPLATE = APP_DIR / "Inquiries_12-10-2026.xlsx"
-MODELS_FILE = APP_DIR / "Models.mat"
+SUPPORT_DIR = APP_DIR / "support"
+INPUT_TEMPLATE = SUPPORT_DIR / "Inquiries_12-10-2026.xlsx"
+MODELS_FILE = SUPPORT_DIR / "Models.mat"
 MATLAB_FUNCTION = "Link_Volumes_12_10_2026"
 RUN_TIMEOUT_SECONDS = 300
 REQUIRED_COLUMNS = ("R", "Lanes", "FFS", "Actual Speed")
@@ -394,7 +395,7 @@ def run_prepared_volume_estimation(prepared_run):
     )
     completed = subprocess.run(
         [_matlab_executable(), "-batch", call],
-        cwd=APP_DIR,
+        cwd=SUPPORT_DIR,
         capture_output=True,
         text=True,
         encoding="utf-8",
