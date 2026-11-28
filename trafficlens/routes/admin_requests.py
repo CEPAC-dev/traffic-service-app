@@ -59,7 +59,7 @@ def admin_request(rid):
         directions_workflow = dict(workflow_row)
         directions_workflow["result"] = json.loads(directions_workflow.pop("result_json") or "null")
     shared_leaders = {name: owner for name in SHARED_FLOW_SERVICES if (owner := request_groups_svc._shared_flow_leader(r, name))}
-    return render_template("admin_request.html", r=catalog_svc.to_dict(r), forms=catalog_svc.forms_catalog(), statuses=STATUSES, shared_leaders=shared_leaders,
+    return render_template("admin_requests/admin_request.html", r=catalog_svc.to_dict(r), forms=catalog_svc.forms_catalog(), statuses=STATUSES, shared_leaders=shared_leaders,
                            directions_workflow=directions_workflow, volumes_workflow=volumes_workflow,
                            audit_entries=audit_svc._audit_entries_for_request(rid))
 

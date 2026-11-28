@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="page-heading"><div><span class="eyebrow">{{ 'GROUPED ORDER' }}</span><h1>GRP-{{g.id}}{% if g.title %} · {{g.title}}{% endif %}</h1>
 <p>{{ card.links }} link{{ '' if card.links == 1 else 's' }} × {{ card.periods|length }} period{{ '' if card.periods|length == 1 else 's' }} = {{ card.count }} requests · study date {{g.study_date}}{% if admin_view %} · client {{g.client}}{% endif %}</p></div>
 <div class="row-actions">
@@ -14,8 +14,8 @@
 {% set volumes_tab = admin_view and volume_children %}
 {% if tm or volumes_tab %}
 <div class="tabs" id="groupTabs" role="tablist" aria-label="Order sections"><button type="button" class="on" role="tab" aria-selected="true" data-panel="panelLinks">Links &amp; requests</button>{% if volumes_tab %}<button type="button" role="tab" aria-selected="false" data-panel="panelVolumes">Traffic volumes</button>{% endif %}{% if tm %}<button type="button" role="tab" aria-selected="false" data-panel="panelTurning">Turning Movement <span class="b {{ (tm.status if admin_view else ('Completed' if tm.released else 'Processing')) }}">{{ (tm.status if admin_view else ('Completed' if tm.released else 'Preparing')) }}</span></button>{% endif %}</div>
-{% if volumes_tab %}<div id="panelVolumes" role="tabpanel" hidden>{% include "group_volumes.html" %}</div>{% endif %}
-{% if tm %}<div id="panelTurning" role="tabpanel" hidden>{% include "group_turning_movement.html" %}</div>{% endif %}
+{% if volumes_tab %}<div id="panelVolumes" role="tabpanel" hidden>{% include "groups/group_volumes.html" %}</div>{% endif %}
+{% if tm %}<div id="panelTurning" role="tabpanel" hidden>{% include "groups/group_turning_movement.html" %}</div>{% endif %}
 {% endif %}
 <div id="panelLinks" role="tabpanel">
 {% if admin_view %}

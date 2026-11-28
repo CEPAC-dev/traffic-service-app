@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}<a href="{{ url_for('client.my_requests') }}" style="color:var(--blue)">My requests</a>
+{% extends "layout/base.html" %}{% block body %}<a href="{{ url_for('client.my_requests') }}" style="color:var(--blue)">My requests</a>
 <h2 class="t">REQ-{{r.id}}{% if r.title %} · {{r.title}}{% endif %} · {{r.area}}</h2>
 <p style="color:var(--mut);margin-top:-8px">{{r.client}} · Study date: <b>{{r.d1}}</b> · Time: <b>{{r.time_range_label}}</b> · Hourly periods: <b>{{r.hours_label}}</b><br>{% for s in r.services %}<span class="pill">{{SERVICES[s]}}</span>{% endfor %}</p>
 {% if session.get('role') == 'admin' and ('travel' in r.services or 'freeflow_time' in r.services or 'freeflow_speed' in r.services) %}<div class="row-actions directions-actions">

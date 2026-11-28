@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="hero"><h1>Traffic data for any road link you choose.</h1>
 <p>Select the start and the end of a link on the map, choose the services, the day and the hours you need. We collect the data and publish it to your {{ APP_NAME }} account.</p>
 <a class="btn" href="{{ url_for('client.study') }}">Start study</a></div>

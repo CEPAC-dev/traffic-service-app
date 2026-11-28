@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/turning-movement.css') }}">
 </head>
 <body class="tm-report-page">
-{% from "_turning_movement_tables.html" import period_tables %}
+{% from "turning_movement/_turning_movement_tables.html" import period_tables %}
 <div class="tm tm-report" id="tmReport">
   <div class="tm-report-bar">
     <a class="tm-link" href="{{ url_for('turning.view', study_id=study.id) }}">Back to the study</a>

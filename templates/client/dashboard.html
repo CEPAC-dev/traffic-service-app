@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="page-heading">
   <div><span class="eyebrow">YOUR TRAFFICLENS ACCOUNT</span><h1>Home</h1><p>Welcome back, {{me.name}}. Track requests and discover traffic services.</p></div>
   <a class="btn" href="{{url_for('client.study')}}">＋ Create new request</a>

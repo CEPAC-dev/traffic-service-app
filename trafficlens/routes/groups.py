@@ -146,7 +146,7 @@ def client_group(gid):
         return redirect(url_for("groups.admin_group", gid=gid))
     row, children = request_groups_svc._load_group(gid, admin_view=False)
     option = group_tm_svc.get(gid)
-    return render_template("group.html", g=row, children=children, card=request_groups_svc._group_card(row), admin_view=False,
+    return render_template("groups/group.html", g=row, children=children, card=request_groups_svc._group_card(row), admin_view=False,
                            ready=request_groups_svc._group_ready_to_send(children),
                            tm=group_tm_svc.client_view(option), tm_leg_names=group_tm_svc.LEG_NAMES,
                            turn_types=tm_calc.TURN_TYPES, turn_labels=tm_calc.TURN_LABELS,
@@ -172,7 +172,7 @@ def admin_group(gid):
         if len(holders) > len(owners):
             shared.append({"service": name, "api_calls": len(owners), "without": len(holders), "owners": owners})
     option = group_tm_svc.get(gid)
-    return render_template("group.html", g=row, children=children, card=request_groups_svc._group_card(row), admin_view=True,
+    return render_template("groups/group.html", g=row, children=children, card=request_groups_svc._group_card(row), admin_view=True,
                            ready=request_groups_svc._group_ready_to_send(children), matrix=matrix, period_order=period_order, shared=shared,
                            tm=option, tm_overview=group_tm_svc.legs_overview(option, children) if option else None,
                            tm_leg_names=group_tm_svc.LEG_NAMES, turn_types=tm_calc.TURN_TYPES, turn_labels=tm_calc.TURN_LABELS,

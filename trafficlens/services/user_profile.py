@@ -73,7 +73,7 @@ def _process_profile_photo(upload):
 
 def _render_profile(values, errors=None, status=200):
     return render_template(
-        "profile.html",
+        "profile/profile.html",
         profile_user=values,
         profile_role="Admin" if session.get("role") == "admin" else "User",
         job_titles=PROFILE_JOB_TITLES,

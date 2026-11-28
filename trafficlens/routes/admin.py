@@ -93,7 +93,7 @@ def admin():
     users = [dict(u) for u in db().execute(
         "SELECT u.id,u.name,u.email,u.role,COUNT(r.id) AS n,COALESCE(SUM(r.status='Completed'),0) AS done,MAX(r.created) AS last "
         "FROM users u LEFT JOIN requests r ON r.user_id=u.id GROUP BY u.id ORDER BY n DESC, u.id").fetchall()]
-    return render_template("admin.html", reqs=reqs, entries=entries, stats=stats, users=users, statuses=STATUSES, periods=period_rows,
+    return render_template("admin/admin.html", reqs=reqs, entries=entries, stats=stats, users=users, statuses=STATUSES, periods=period_rows,
                            net={"have_geo": network.HAVE_GEO, "cfg": catalog_svc.get_setting("network", {}), "services": catalog_svc.net_services()})
 
 

@@ -1,5 +1,5 @@
-{% extends "base.html" %}
-{% from "_turning_movement_tables.html" import period_tables %}
+{% extends "layout/base.html" %}
+{% from "turning_movement/_turning_movement_tables.html" import period_tables %}
 {% block body %}
 {% macro csrf() %}{% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}{% endmacro %}
 {% set legs = study.legs %}

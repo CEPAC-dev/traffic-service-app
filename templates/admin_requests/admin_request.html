@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="page-heading">
   <div><a class="detail-back-link" href="{{url_for('admin.admin')}}#requests-all">← All requests</a><span class="eyebrow">REQUEST REVIEW</span><h1>REQ-{{r.id}}{% if r.title %} · {{r.title}}{% endif %}</h1><p>{{r.created}} · <span class="b {{r.status}}">{{r.status}}</span></p></div>
   <a class="btn alt" href="{{url_for('admin.admin')}}#requests-all">Back to requests</a>

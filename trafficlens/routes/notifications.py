@@ -15,7 +15,7 @@ def notifications():
         "SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100",
         (session["uid"],),
     ).fetchall()
-    return render_template("notifications.html", notifications=rows)
+    return render_template("notifications/notifications.html", notifications=rows)
 
 
 @bp.get("/notifications/<int:notification_id>/open")

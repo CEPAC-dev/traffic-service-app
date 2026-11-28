@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="banner dashboard-banner"><div><span class="eyebrow">OUTSCRAPER · GOOGLE MAPS DIRECTIONS</span><h1>Directions requests</h1><p>Configure routes, preview the exact submission, then make a separate approval decision.</p></div><a class="btn alt" href="{{ url_for('admin.admin') }}">Admin dashboard</a></div>
 <div class="outscraper-notice {{ 'ok' if api_configured else 'tip' }}" role="status">
   {% if api_configured %}API key is configured on the server. Its value is never shown in this page.{% else %}API key not configured. Copy <code>.env.example</code> to <code>.env</code>, set <code>OUTSCRAPER_API_KEY</code>, then restart the app.{% endif %}

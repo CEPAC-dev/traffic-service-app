@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="wb-head"><h1>New order</h1><p>Mark a road link on the map, set when you need it, and choose the data. We handle the processing.</p></div>
 {% if repeat_request %}<div class="tip source-request-tip"><b>Repeating request REQ-{{repeat_request.id}}</b><br>Its date, times, services and A/B locations have been copied below. You can edit them before submitting. This creates a new request; the original remains unchanged. Please confirm the route condition again, including any quality-impact acknowledgment if intersections are detected.</div>{% endif %}
 {% if repeat_group %}<div class="tip source-request-tip"><b>Repeating order GRP-{{repeat_group.id}}</b><br>Its links, periods, services, date and name have been copied below. Change anything you like: set the new study date, edit or remove links, add others, or change periods and services. This creates a new order; the original and its report stay unchanged. Please confirm the route condition of every copied link again.</div>{% endif %}

@@ -95,7 +95,7 @@ def _values_from_form(form):
 
 
 def _form_page(values, study=None, status=200):
-    return render_template("turning_movement_form.html", values=values, study=study,
+    return render_template("turning_movement/turning_movement_form.html", values=values, study=study,
                            turn_types=tm.TURN_TYPES, turn_labels=tm.TURN_LABELS, presets=PRESET_NAMES), status
 
 
@@ -116,7 +116,7 @@ def index():
     everything = studies.list_studies(None if _is_admin() else session["uid"])
     counts = Counter(row["status"] for row in everything)
     rows = [row for row in everything if not status or row["status"] == status]
-    return render_template("turning_movement_list.html", rows=rows, status=status, statuses=STATUSES,
+    return render_template("turning_movement/turning_movement_list.html", rows=rows, status=status, statuses=STATUSES,
                            counts=counts, total=len(everything), is_admin=_is_admin())
 
 
@@ -141,7 +141,7 @@ def view(study_id):
     study = _load(study_id)
     admin = _is_admin()
     shown = study if admin else studies.client_view(study)
-    return render_template("turning_movement_view.html", study=shown, diagram=_diagram(shown), is_admin=admin,
+    return render_template("turning_movement/turning_movement_view.html", study=shown, diagram=_diagram(shown), is_admin=admin,
                            can_edit=_can_edit(study), turn_types=tm.TURN_TYPES, turn_labels=tm.TURN_LABELS)
 
 
@@ -183,7 +183,7 @@ def report(study_id):
     shown = _released(study_id)
     if shown is None:
         return _not_ready(study_id)
-    return render_template("turning_movement_report.html", study=shown, diagram=_diagram(shown), is_admin=_is_admin(),
+    return render_template("turning_movement/turning_movement_report.html", study=shown, diagram=_diagram(shown), is_admin=_is_admin(),
                            turn_types=tm.TURN_TYPES, turn_labels=tm.TURN_LABELS,
                            report_date=datetime.now(timezone.utc).strftime("%Y-%m-%d"))
 

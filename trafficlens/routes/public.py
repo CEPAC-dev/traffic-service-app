@@ -14,20 +14,20 @@ def index():
         return redirect(url_for("admin.admin"))
     if session.get("uid"):
         return redirect(url_for("client.dashboard"))
-    return render_template("index.html")
+    return render_template("public/index.html")
 
 
 @bp.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
         n, e, p = (request.form.get(k, "").strip() for k in ("name", "email", "password"))
-        if not (n and e and len(p) >= 6): flash("Fill all fields. Password needs at least 6 characters."); return render_template("auth.html", mode="register")
+        if not (n and e and len(p) >= 6): flash("Fill all fields. Password needs at least 6 characters."); return render_template("public/auth.html", mode="register")
         try:
             db().execute("INSERT INTO users(name,email,pw) VALUES(?,?,?)", (n, e.lower(), generate_password_hash(p))); db().commit()
         except sqlite3.IntegrityError:
-            flash("This email is already registered."); return render_template("auth.html", mode="register")
+            flash("This email is already registered."); return render_template("public/auth.html", mode="register")
         flash("Account created. Sign in to continue."); return redirect(url_for("public.login"))
-    return render_template("auth.html", mode="register")
+    return render_template("public/auth.html", mode="register")
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -37,7 +37,7 @@ def login():
         wait = login_throttle.seconds_until_allowed(email, request.remote_addr)
         if wait:
             flash(f"Too many failed sign-in attempts. Try again in {-(-wait // 60)} minute(s).")
-            blocked = make_response(render_template("auth.html", mode="login"), 429)
+            blocked = make_response(render_template("public/auth.html", mode="login"), 429)
             blocked.headers["Retry-After"] = str(wait)
             return blocked
         u = db().execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
@@ -51,7 +51,7 @@ def login():
             return redirect(nxt if nxt and nxt.startswith("/") else url_for("admin.admin" if u["role"] == "admin" else "client.dashboard"))
         login_throttle.record_failure(email, request.remote_addr)
         flash("Wrong email or password.")
-    return render_template("auth.html", mode="login")
+    return render_template("public/auth.html", mode="login")
 
 
 @bp.route("/logout")

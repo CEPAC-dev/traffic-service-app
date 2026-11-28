@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="page-heading">
   <div><a class="detail-back-link" href="{{url_for('client.my_requests')}}">← My requests</a><span class="eyebrow">REQUEST DETAILS</span><h1 id="requestTitleHeading">REQ-{{r.id}}{% if r.title %} · {{r.title}}{% endif %}</h1><p>Submitted {{r.created}}</p></div>
   <span class="b {{r.status}}">{{r.status}}</span>

@@ -69,7 +69,7 @@ def admin_outscraper():
         try: prefill_config = outscraper.validate_configuration(json.loads(previous["config_json"]))
         except (ValueError, json.JSONDecodeError): abort(400, "This saved request configuration cannot be edited.")
         copied_job_id = duplicate_job_id
-    return render_template("outscraper.html", jobs=summaries, api_configured=outscraper.api_key_configured(),
+    return render_template("outscraper_admin/outscraper.html", jobs=summaries, api_configured=outscraper.api_key_configured(),
                            languages=sorted(outscraper.LANGUAGES), regions=sorted(outscraper.REGIONS),
                            source_request=source_request, prefill_config=prefill_config,
                            copied_job_id=copied_job_id,
@@ -387,7 +387,7 @@ def outscraper_job_detail(job_id):
         "SELECT request_id,status,error,confirmed_at FROM request_directions_workflows WHERE job_id=?",
         (job_id,),
     ).fetchone()
-    return render_template("outscraper_detail.html", job=job, api_configured=outscraper.api_key_configured(),
+    return render_template("outscraper_admin/outscraper_detail.html", job=job, api_configured=outscraper.api_key_configured(),
                            request_workflow=request_workflow)
 
 

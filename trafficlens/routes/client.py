@@ -42,7 +42,7 @@ def dashboard():
         or (row["status"] == "Processing" and catalog_svc.to_dict(row)["progress"][0] > 0)
     )
     return render_template(
-        "dashboard.html",
+        "client/dashboard.html",
         reqs=[catalog_svc.to_dict(row) for row in rows],
         total_requests=db().execute(
             "SELECT COUNT(*) FROM requests WHERE user_id=?", (session["uid"],)
@@ -103,7 +103,7 @@ def study():
     period_labels = [row["label"] for row in db().execute(
         "SELECT label FROM periods WHERE is_active=1 ORDER BY sort_order,id").fetchall()]
     return render_template(
-        "study.html",
+        "client/study.html",
         repeat_request=repeat_request,
         repeat_group=repeat_group,
         selected_service=selected_service if not (repeat_request or repeat_group) else "",
@@ -258,7 +258,7 @@ def my_requests():
     if initial_results != "available":
         initial_results = ""
     return render_template(
-        "requests.html",
+        "client/requests.html",
         reqs=reqs,
         groups=groups,
         statuses=STATUSES,
@@ -282,7 +282,7 @@ def user_request_detail(rid):
         item["status"] == "Completed"
         or (item["status"] == "Processing" and item["progress"][0] > 0)
     )
-    return render_template("request_detail.html", r=item)
+    return render_template("client/request_detail.html", r=item)
 
 
 @bp.route("/results/<int:rid>")
@@ -302,7 +302,7 @@ def result(rid):
         result_request["point_c_distance_km"] = None
     if session.get("role") != "admin":
         exports_svc._redact_client_directions_context(result_request)
-    return render_template("result.html", r=result_request, forms=catalog_svc.forms_catalog())
+    return render_template("client/result.html", r=result_request, forms=catalog_svc.forms_catalog())
 
 
 @bp.get("/results/<int:rid>/export.xlsx")

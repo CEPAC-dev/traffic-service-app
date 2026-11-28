@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="banner dashboard-banner"><div><span class="eyebrow">OUTSCRAPER REQUEST</span><h1>Request {{job.id[:8]}}</h1><p>Created {{job.created_at}}</p></div><div class="row-actions">{% if request_workflow %}<a class="btn alt" href="{{url_for('admin_requests.admin_request',rid=request_workflow.request_id)}}">Back to client request REQ-{{request_workflow.request_id}}</a>{% endif %}<a class="btn" href="{{url_for('outscraper_admin.admin_outscraper',duplicate_job_id=job.id)}}">إعادة الطلب مع التعديل</a><a class="btn alt" href="{{url_for('outscraper_admin.admin_outscraper')}}">Back to Directions API</a></div></div>
 <div class="grid2 outscraper-detail-kpis">
   <article class="card"><span class="eyebrow">APPROVAL</span><h2>{{job.approval_status|replace('_',' ')|title}}</h2><p>Approved: {{job.approved_at or '—'}} · Rejected: {{job.rejected_at or '—'}}</p></article>

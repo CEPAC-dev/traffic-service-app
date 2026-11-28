@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="card auth"><h2 class="t">{{ 'Sign in' if mode=='login' else 'Create account' }}</h2>
 <form method="post">
 {% if mode=='register' %}<label>Name</label><input name="name" required>{% endif %}

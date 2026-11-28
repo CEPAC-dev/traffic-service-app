@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% block body %}
+{% extends "layout/base.html" %}{% block body %}
 <div class="page-heading"><div><span class="eyebrow">TRAFFIC OPERATIONS</span><h1>Dashboard</h1><p>Track service requests from intake through processing and review.</p></div><a class="btn" href="{{ url_for('admin.admin') }}#requests-all">Review requests</a></div>
 <section id="t-overview">
 <div class="kpis dashboard-kpis">
@@ -224,4 +224,3 @@ const nsb=document.getElementById('ns');
 if(nsb)nsb.onclick=async()=>{const b={};document.querySelectorAll('#t-network [data-k]').forEach(e=>b[e.dataset.k]=e.value);
  const r=await post('/api/network/config',b),m=document.getElementById('nm2');m.textContent=r.error||'Saved';if(r.ok){location.hash='network';setTimeout(()=>location.reload(),600)}};
 </script>{% endblock %}
-
