@@ -1,6 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ APP_NAME }}</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script></head><body>
@@ -13,8 +14,8 @@
   <nav class="sidebar-nav">
     <span class="sidebar-label">WORKSPACE</span>
     {% if me.get('role')=='admin' %}
-    <a class="side-link" href="{{url_for('admin.admin')}}#overview" data-section="overview"><span class="side-icon">▦</span>Dashboard</a>
-    <div class="side-group"><a class="side-link" href="{{url_for('admin.admin')}}#requests-all" data-section="requests"><span class="side-icon">▤</span>Requests</a>
+    <a class="side-link" href="{{url_for('admin.admin')}}#overview" data-section="overview" aria-label="Dashboard" title="Dashboard"><span class="side-icon">▦</span>Dashboard</a>
+    <div class="side-group"><a class="side-link" href="{{url_for('admin.admin')}}#requests-all" data-section="requests" aria-label="Requests" title="Requests"><span class="side-icon">▤</span>Requests</a>
       <div class="side-subnav">
         <a href="{{url_for('admin.admin')}}#requests-all" data-request-filter="">All requests</a>
         <a href="{{url_for('admin.admin')}}#requests-pending" data-request-filter="Pending">Pending</a>
@@ -24,20 +25,20 @@
         <a href="{{url_for('outscraper_admin.admin_outscraper')}}">Directions API history</a>
       </div>
     </div>
-    <a class="side-link{{' active' if request.blueprint=='turning'}}" href="{{url_for('turning.index')}}"{{' aria-current="page"' if request.blueprint=='turning'}}><span class="side-icon">⇄</span>Turning movements</a>
-    <a class="side-link" href="{{url_for('admin.admin')}}#services" data-section="services"><span class="side-icon">◇</span>Services</a>
-    <a class="side-link" href="{{url_for('admin.admin')}}#users" data-section="users"><span class="side-icon">♙</span>Users</a>
-    <a class="side-link" href="{{url_for('admin.admin')}}#network" data-section="network"><span class="side-icon">⌖</span>Road network</a>
-    <a class="side-link" href="{{url_for('profile.admin_profile')}}"><span class="side-icon">◎</span>Profile</a>
+    <a class="side-link{{' active' if request.blueprint=='turning'}}" href="{{url_for('turning.index')}}"{{' aria-current="page"' if request.blueprint=='turning'}} aria-label="Turning movements" title="Turning movements"><span class="side-icon">⇄</span>Turning movements</a>
+    <a class="side-link" href="{{url_for('admin.admin')}}#services" data-section="services" aria-label="Services" title="Services"><span class="side-icon">◇</span>Services</a>
+    <a class="side-link" href="{{url_for('admin.admin')}}#users" data-section="users" aria-label="Users" title="Users"><span class="side-icon">♙</span>Users</a>
+    <a class="side-link" href="{{url_for('admin.admin')}}#network" data-section="network" aria-label="Road network" title="Road network"><span class="side-icon">⌖</span>Road network</a>
+    <a class="side-link" href="{{url_for('profile.admin_profile')}}" aria-label="Profile" title="Profile"><span class="side-icon">◎</span>Profile</a>
     {% else %}
-    <a class="side-link" href="{{url_for('client.dashboard')}}"><span class="side-icon">▦</span>Home</a>
-    <a class="side-link" href="{{url_for('client.study')}}"><span class="side-icon">◇</span>Services</a>
-    <a class="side-link{{' active' if request.blueprint=='turning'}}" href="{{url_for('turning.index')}}"{{' aria-current="page"' if request.blueprint=='turning'}}><span class="side-icon">⇄</span>Turning movements</a>
-    <a class="side-link" href="{{url_for('client.my_requests')}}"><span class="side-icon">▤</span>My requests</a>
-    <a class="side-link" href="{{url_for('profile.profile')}}"><span class="side-icon">◎</span>Profile</a>
+    <a class="side-link" href="{{url_for('client.dashboard')}}" aria-label="Home" title="Home"><span class="side-icon">▦</span>Home</a>
+    <a class="side-link" href="{{url_for('client.study')}}" aria-label="Services" title="Services"><span class="side-icon">◇</span>Services</a>
+    <a class="side-link{{' active' if request.blueprint=='turning'}}" href="{{url_for('turning.index')}}"{{' aria-current="page"' if request.blueprint=='turning'}} aria-label="Turning movements" title="Turning movements"><span class="side-icon">⇄</span>Turning movements</a>
+    <a class="side-link" href="{{url_for('client.my_requests')}}" aria-label="My requests" title="My requests"><span class="side-icon">▤</span>My requests</a>
+    <a class="side-link" href="{{url_for('profile.profile')}}" aria-label="Profile" title="Profile"><span class="side-icon">◎</span>Profile</a>
     {% endif %}
   </nav>
-  <a class="side-link sidebar-logout" href="{{url_for('public.logout')}}"><span class="side-icon">↪</span>Log out</a>
+  <a class="side-link sidebar-logout" href="{{url_for('public.logout')}}" aria-label="Log out" title="Log out"><span class="side-icon">↪</span>Log out</a>
 </aside>
 <button class="sidebar-scrim" id="sidebarScrim" aria-label="Close navigation" type="button" hidden></button>
 <div class="app-main">
