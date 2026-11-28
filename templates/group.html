@@ -63,7 +63,7 @@ document.getElementById('tmCalculate')?.addEventListener('click',e=>tmPost('/api
 document.getElementById('tmApprove')?.addEventListener('click',e=>{if(confirm('Release the turning movements of GRP-{{g.id}} to the client?'))tmPost('/api/groups/{{g.id}}/turning/approve',{},e.currentTarget)});
 {% endif %}
 {% endif %}
-</script>{% if admin_view and volume_children %}<script src="{{ url_for('static', filename='group_volumes.js') }}"></script><script>
+</script>{% if admin_view and volume_children %}<script src="{{ url_for('static', filename='js/group_volumes.js') }}"></script><script>
 (function(){
  const children={{ volume_children|tojson }},$=id=>document.getElementById(id),tbody=$('gvTable').querySelector('tbody');
  const request=async(method,url,body)=>{try{const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(body||{}),cache:'no-store'});let data=null;try{data=await r.json()}catch(e){}return{ok:r.ok,status:r.status,data}}catch(e){return{ok:false,status:0,data:{error:e.message}}}};

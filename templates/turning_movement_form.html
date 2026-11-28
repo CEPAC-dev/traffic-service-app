@@ -22,7 +22,7 @@
 </section>
 {% endmacro %}
 {% set legs = values.legs %}
-<link rel="stylesheet" href="{{ url_for('static', filename='turning-movement.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/turning-movement.css') }}">
 <div class="tm">
   <a class="tm-back tm-link" href="{{ url_for('turning.view', study_id=study.id) if study else url_for('turning.index') }}">{{ 'Back to TM-%d'|format(study.id) if study else 'All studies' }}</a>
   <header class="tm-head"><div>
@@ -86,4 +86,4 @@
   </div>
 </div>
 {% endblock %}
-{% block js %}<script src="{{ url_for('static', filename='turning-movement.js') }}"></script>{% endblock %}
+{% block js %}<script src="{{ url_for('static', filename='js/turning-movement.js') }}"></script>{% endblock %}

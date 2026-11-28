@@ -4,7 +4,7 @@
 {% macro csrf() %}{% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}{% endmacro %}
 {% set legs = study.legs %}
 {% set has_results = study.periods|selectattr('result')|list|length > 0 %}
-<link rel="stylesheet" href="{{ url_for('static', filename='turning-movement.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/turning-movement.css') }}">
 <div class="tm">
   <a class="tm-back tm-link" href="{{ url_for('turning.index') }}">All studies</a>
   <header class="tm-head"><div>
@@ -79,4 +79,4 @@
 </div>
 <script type="application/json" id="tm-data">{{ diagram|tojson }}</script>
 {% endblock %}
-{% block js %}<script src="{{ url_for('static', filename='turning-movement.js') }}"></script>{% endblock %}
+{% block js %}<script src="{{ url_for('static', filename='js/turning-movement.js') }}"></script>{% endblock %}

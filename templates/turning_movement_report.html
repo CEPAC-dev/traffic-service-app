@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Turning movements, TM-{{ study.id }} {{ study.title }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='turning-movement.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/turning-movement.css') }}">
 </head>
 <body class="tm-report-page">
 {% from "_turning_movement_tables.html" import period_tables %}
@@ -37,6 +37,6 @@
   {% endif %}{% endfor %}
 </div>
 <script type="application/json" id="tm-data">{{ diagram|tojson }}</script>
-<script src="{{ url_for('static', filename='turning-movement.js') }}"></script>
+<script src="{{ url_for('static', filename='js/turning-movement.js') }}"></script>
 </body>
 </html>
