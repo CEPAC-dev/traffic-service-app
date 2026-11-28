@@ -1,6 +1,6 @@
 // Tests of static/group_volumes.js with a fake API: nothing real is ever called.
 const assert = require('assert');
-const GV = require('../../static/group_volumes.js');
+const GV = require('../../static/js/group_volumes.js');
 
 const child = (id, no, extra) => Object.assign({
   id, link_no: no, period: 'AM', d1: '2026-10-24', start_time: '07:15:00', end_time: '08:15:00',
