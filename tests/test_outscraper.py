@@ -3,7 +3,6 @@ import json
 import os
 import sqlite3
 import tempfile
-import threading
 import time
 import unittest
 from io import BytesIO
@@ -1096,14 +1095,17 @@ class OutscraperWorkflowTests(unittest.TestCase):
                     volumes_runner,
                     "prepare_volume_run",
                     side_effect=prepare_inputs,
-                ), mock.patch.object(threading, "Thread") as thread:
-                    thread.return_value.start.return_value = None
+                ), mock.patch.object(volumes_svc.volume_calculation_queue, "submit") as submit:
                     started = volumes_svc._start_volume_calculation(request_id)
                     duplicate_start = volumes_svc._start_volume_calculation(request_id)
                 workflow = traffic.db().execute(
                     "SELECT status,workbook_path FROM volumes_workflows WHERE request_id=?",
                     (request_id,),
                 ).fetchone()
+                request_status = traffic.db().execute(
+                    "SELECT status FROM requests WHERE id=?",
+                    (request_id,),
+                ).fetchone()["status"]
             finally:
                 with common_svc._outscraper_workers_lock:
                     common_svc._outscraper_workers.discard(f"volumes-{request_id}")
@@ -1112,8 +1114,43 @@ class OutscraperWorkflowTests(unittest.TestCase):
         self.assertFalse(duplicate_start)
         self.assertEqual(workflow["status"], "running")
         self.assertEqual(workflow["workbook_path"], prepared_run["input_workbook"])
-        thread.assert_called_once()
-        self.assertEqual(thread.call_args.kwargs["args"], (request_id, prepared_run))
+        self.assertEqual(request_status, "Processing")
+        submit.assert_called_once_with(
+            request_id,
+            volumes_svc._run_volume_calculation,
+            request_id,
+            prepared_run,
+        )
+
+    def test_matlab_memory_failure_marks_workflow_failed_with_clear_message(self):
+        request_id = self.insert_volume_request()
+        with traffic.app.app_context():
+            traffic.db().execute(
+                "UPDATE volumes_workflows SET status='running', actual_result_json=? WHERE request_id=?",
+                ('{"hourly":[{"hour":7,"speed_kmh":25},{"hour":8,"speed_kmh":30}]}', request_id),
+            )
+            traffic.db().commit()
+            with mock.patch.object(
+                volumes_runner,
+                "run_prepared_volume_estimation",
+                side_effect=volumes_runner.VolumeMemoryError(volumes_runner.MEMORY_ERROR_MESSAGE),
+            ):
+                volumes_svc._run_volume_calculation(
+                    request_id,
+                    {"request_id": request_id, "hours": [7, 8]},
+                )
+            workflow = traffic.db().execute(
+                "SELECT status,error FROM volumes_workflows WHERE request_id=?",
+                (request_id,),
+            ).fetchone()
+            request_status = traffic.db().execute(
+                "SELECT status FROM requests WHERE id=?",
+                (request_id,),
+            ).fetchone()["status"]
+
+        self.assertEqual(workflow["status"], "failed")
+        self.assertEqual(workflow["error"], volumes_runner.MEMORY_ERROR_MESSAGE)
+        self.assertEqual(request_status, "Failed")
 
     def test_volume_lanes_must_be_a_whole_number_from_1_to_12(self):
         request_id = self.insert_volume_request(services=["lanes", "volumes"])
@@ -1630,8 +1667,7 @@ class OutscraperWorkflowTests(unittest.TestCase):
         prepared_run = {"request_id": request_id, "hours": [7, 8], "input_workbook": "in.xlsx"}
         with mock.patch.object(volumes_runner, "find_existing_volume_result", return_value=None), \
                 mock.patch.object(volumes_runner, "prepare_volume_run", return_value=prepared_run), \
-                mock.patch.object(threading, "Thread") as worker:
-            worker.return_value.start.return_value = None
+                mock.patch.object(volumes_svc.volume_calculation_queue, "submit") as submit:
             response = self.client.post(
                 f"/api/requests/{request_id}/volumes/freeflow/accept",
                 json={"use_anyway": True},
@@ -1650,7 +1686,7 @@ class OutscraperWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow["freeflow_accepted"], 1)
         self.assertEqual(workflow["freeflow_override"], 1)
         self.assertEqual(request_data["freeflow_speed"]["rows"][0]["value"], 95)
-        worker.assert_called_once()
+        submit.assert_called_once()
 
     def test_use_anyway_is_blocked_when_actual_speed_hours_are_missing(self):
         request_id = self.insert_volume_request(services=["volumes", "freeflow_speed"])

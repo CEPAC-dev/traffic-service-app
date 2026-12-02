@@ -77,6 +77,12 @@ class GroupVolumesPageTests(unittest.TestCase):
         for text in ('id="groupMap"', 'id="panelVolumes"', 'id="gvTable"', "group_volumes.js", "gvSendApi", "gvSaveLanes", "gvApprove", "gvCostAck"):
             self.assertIn(text, html)
 
+    def test_live_volume_render_keeps_rows_instead_of_overwriting_them(self):
+        gid = self.order()
+        html = self.admin.get(f"/admin/groups/{gid}").get_data(as_text=True)
+        self.assertIn("children.forEach(c=>{", html)
+        self.assertNotIn("tbody.innerHTML=children.map", html)
+
     def test_the_map_has_one_entry_per_link_not_per_period(self):
         gid = self.order(links=1, mode="multi_period", periods=PERIODS)
         html = self.admin.get(f"/admin/groups/{gid}").get_data(as_text=True)

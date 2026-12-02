@@ -72,7 +72,7 @@ document.getElementById('tmApprove')?.addEventListener('click',e=>{if(confirm('R
  const volumeOf=s=>{const h=s.volumes&&s.volumes.result&&s.volumes.result.hourly;return h&&h.length?Math.round(h.reduce((t,i)=>t+Number(i.value),0)):null};
  function render(){
   const by=Object.fromEntries(states.map(s=>[s.id,s]));
-  tbody.innerHTML=children.map(c=>{const s=by[c.id]||{},st=GroupVolumes.stage(s),locked=s.volumes&&['running','ready_for_review','sent'].includes(s.volumes.status);
+  children.forEach(c=>{const s=by[c.id]||{},st=GroupVolumes.stage(s),locked=s.volumes&&['running','ready_for_review','sent'].includes(s.volumes.status);
    const lanes=typed[c.id]!==undefined?typed[c.id]:((s.volumes&&s.volumes.lanes)||c.suggested_lanes||'');
    const mk=Object.assign({},initialReuse[c.id]||{},reusedNow[c.id]||{}),reusedNote=Object.keys(mk).length?`<small class="request-subtext">Reused: ${[mk.directions?'speeds from REQ-'+mk.directions:'',mk.freeflow?'free-flow from REQ-'+mk.freeflow:''].filter(Boolean).join(', ')}</small>`:'';
    const note=reusedNote+(s.volumes&&s.volumes.error?`<small class="request-subtext">${esc(s.volumes.error)}</small>`:'');

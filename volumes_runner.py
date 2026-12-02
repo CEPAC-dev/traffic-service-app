@@ -17,7 +17,13 @@ INPUT_TEMPLATE = SUPPORT_DIR / "Inquiries_12-10-2026.xlsx"
 MODELS_FILE = SUPPORT_DIR / "Models.mat"
 MATLAB_FUNCTION = "Link_Volumes_12_10_2026"
 RUN_TIMEOUT_SECONDS = 300
+MEMORY_ERROR_MESSAGE = "Not enough memory on the server, try again"
+MEMORY_RETRY_DELAY_SECONDS = 1
 REQUIRED_COLUMNS = ("R", "Lanes", "FFS", "Actual Speed")
+
+
+class VolumeMemoryError(RuntimeError):
+    """MATLAB exhausted available memory after the single retry."""
 
 
 def _matlab_executable():
@@ -76,6 +82,74 @@ def request_run_dir(client_id, request_id):
     client_id = _positive_int(client_id, "client ID")
     request_id = _positive_int(request_id, "request ID")
     return volume_runs_root() / f"client-{client_id}" / f"REQ-{request_id}"
+
+
+def _is_memory_related_failure(returncode, output):
+    normalized = (output or "").lower()
+    markers = ("bad allocation", "paging file", "0xc0000005", "access violation", "abort()")
+    windows_access_violation_codes = {0xC0000005, -1073741819}
+    return (
+        any(marker in normalized for marker in markers)
+        or returncode in windows_access_violation_codes
+    )
+
+
+def _run_matlab_process(command):
+    process = subprocess.Popen(
+        command,
+        cwd=SUPPORT_DIR,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=RUN_TIMEOUT_SECONDS)
+    except BaseException as exc:
+        if process.poll() is None:
+            process.kill()
+        stdout, stderr = process.communicate()
+        if isinstance(exc, subprocess.TimeoutExpired):
+            raise subprocess.TimeoutExpired(
+                exc.cmd,
+                exc.timeout,
+                output=stdout,
+                stderr=stderr,
+            ) from exc
+        raise
+    return process.returncode, stdout or "", stderr or ""
+
+
+def _run_matlab_with_memory_retry(command):
+    for attempt in range(2):
+        try:
+            returncode, stdout, stderr = _run_matlab_process(command)
+        except subprocess.TimeoutExpired as exc:
+            stdout = exc.stdout or ""
+            stderr = exc.stderr or ""
+            if isinstance(stdout, bytes):
+                stdout = stdout.decode("utf-8", errors="replace")
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode("utf-8", errors="replace")
+            if not _is_memory_related_failure(None, f"{stdout}\n{stderr}"):
+                raise RuntimeError("MATLAB volume calculation timed out.") from exc
+            returncode = -1
+
+        output = f"{stderr}\n{stdout}"
+        if returncode == 0:
+            return
+        if _is_memory_related_failure(returncode, output):
+            if attempt == 0:
+                time.sleep(MEMORY_RETRY_DELAY_SECONDS)
+                continue
+            raise VolumeMemoryError(MEMORY_ERROR_MESSAGE)
+
+        detail = (stderr or stdout).strip()
+        raise RuntimeError(
+            "MATLAB volume calculation failed."
+            + (f" {detail[-1200:]}" if detail else "")
+        )
 
 
 def _paired_input_name(path):
@@ -393,22 +467,7 @@ def run_prepared_volume_estimation(prepared_run):
         f"{MATLAB_FUNCTION}('{_matlab_string(workbook_path)}',"
         f"'{_matlab_string(output_path)}','{_matlab_string(MODELS_FILE)}')"
     )
-    completed = subprocess.run(
-        [_matlab_executable(), "-batch", call],
-        cwd=SUPPORT_DIR,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=RUN_TIMEOUT_SECONDS,
-        check=False,
-    )
-    if completed.returncode:
-        detail = (completed.stderr or completed.stdout or "").strip()
-        raise RuntimeError(
-            "MATLAB volume calculation failed."
-            + (f" {detail[-1200:]}" if detail else "")
-        )
+    _run_matlab_with_memory_retry([_matlab_executable(), "-batch", call])
     if not output_path.is_file():
         raise RuntimeError("MATLAB completed without creating the volume results workbook.")
 

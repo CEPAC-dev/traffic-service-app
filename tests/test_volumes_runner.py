@@ -63,6 +63,26 @@ class VolumeRunnerTests(unittest.TestCase):
         result_book.save(path)
         result_book.close()
 
+    def fake_process(self, returncode=0, stdout="", stderr=""):
+        class FakeProcess:
+            def __init__(self):
+                self.returncode = returncode
+                self.stdout = stdout
+                self.stderr = stderr
+                self.killed = False
+
+            def communicate(self, timeout=None):
+                return self.stdout, self.stderr
+
+            def poll(self):
+                return self.returncode
+
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+
+        return FakeProcess()
+
     def request_rows(self):
         return [
             {"hour": 8, "lanes": 2, "freeflow_speed": 40, "actual_speed": 25.5},
@@ -228,10 +248,10 @@ class VolumeRunnerTests(unittest.TestCase):
             sheet.append([7, 2, 40, 28, None, 120, 6])
             workbook.save(result_path)
             workbook.close()
-            return mock.Mock(returncode=0, stdout="", stderr="")
+            return self.fake_process()
 
         with mock.patch.object(runner, "_matlab_executable", return_value="matlab"), \
-                mock.patch.object(runner.subprocess, "run", side_effect=fake_matlab) as matlab:
+                mock.patch.object(runner.subprocess, "Popen", side_effect=fake_matlab) as matlab:
             result = runner.run_prepared_volume_estimation(prepared)
 
         self.assertEqual([item["hour"] for item in result["hourly"]], [8, 9])
@@ -240,11 +260,75 @@ class VolumeRunnerTests(unittest.TestCase):
 
     def test_matlab_failure_is_reported(self):
         prepared = runner.prepare_volume_run(7, self.request_rows(), 5)
-        failed_run = mock.Mock(returncode=1, stdout="", stderr="model error")
+        failed_run = self.fake_process(returncode=1, stderr="model error")
         with mock.patch.object(runner, "_matlab_executable", return_value="matlab"), \
-                mock.patch.object(runner.subprocess, "run", return_value=failed_run):
+                mock.patch.object(runner.subprocess, "Popen", return_value=failed_run):
             with self.assertRaisesRegex(RuntimeError, "MATLAB volume calculation failed.*model error"):
                 runner.run_prepared_volume_estimation(prepared)
+
+    def test_matlab_memory_failure_retries_once_then_returns_clear_error(self):
+        prepared = runner.prepare_volume_run(7, self.request_rows(), 5)
+        first = self.fake_process(returncode=1, stderr="bad allocation")
+        second = self.fake_process(returncode=1, stderr="paging file is too small")
+        with mock.patch.object(runner, "_matlab_executable", return_value="matlab"), \
+                mock.patch.object(runner.subprocess, "Popen", side_effect=[first, second]) as matlab, \
+                mock.patch.object(runner.time, "sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, runner.MEMORY_ERROR_MESSAGE):
+                runner.run_prepared_volume_estimation(prepared)
+
+        self.assertEqual(matlab.call_count, 2)
+        sleep.assert_called_once_with(runner.MEMORY_RETRY_DELAY_SECONDS)
+        self.assertTrue(runner._is_memory_related_failure(-1073741819, ""))
+
+    def test_matlab_process_is_killed_after_timeout(self):
+        class TimeoutProcess:
+            returncode = None
+            killed = False
+
+            def __init__(self):
+                self.communicate_calls = 0
+
+            def poll(self):
+                return self.returncode
+
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+
+            def communicate(self, timeout=None):
+                self.communicate_calls += 1
+                if self.communicate_calls == 1:
+                    raise runner.subprocess.TimeoutExpired("matlab", timeout)
+                return "", ""
+
+        process = TimeoutProcess()
+        with mock.patch.object(runner.subprocess, "Popen", return_value=process):
+            with self.assertRaises(runner.subprocess.TimeoutExpired):
+                runner._run_matlab_process(["matlab", "-batch", "model"])
+
+        self.assertTrue(process.killed)
+        self.assertEqual(process.communicate_calls, 2)
+
+    def test_matlab_memory_failure_retries_and_can_succeed(self):
+        prepared = runner.prepare_volume_run(7, self.request_rows(), 5)
+        first = self.fake_process(returncode=1, stderr="bad allocation")
+
+        def succeed(*args, **kwargs):
+            self.write_result_workbook(Path(prepared["result_workbook"]))
+            return self.fake_process()
+
+        matlab_responses = [first, succeed]
+
+        def fake_matlab(*args, **kwargs):
+            response = matlab_responses.pop(0)
+            return response(*args, **kwargs) if callable(response) else response
+
+        with mock.patch.object(runner, "_matlab_executable", return_value="matlab"), \
+                mock.patch.object(runner.subprocess, "Popen", side_effect=fake_matlab), \
+                mock.patch.object(runner.time, "sleep"):
+            result = runner.run_prepared_volume_estimation(prepared)
+
+        self.assertEqual([item["hour"] for item in result["hourly"]], [8, 9])
 
     def test_matching_saved_matlab_result_is_reused_without_running_matlab(self):
         prepared = runner.prepare_volume_run(7, self.request_rows(), 5)

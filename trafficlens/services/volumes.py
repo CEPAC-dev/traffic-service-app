@@ -2,13 +2,13 @@
 import datetime as dt
 import json
 import math
-import threading
 import volumes_runner
 from trafficlens.config import MAX_VOLUME_PER_LANE
 from trafficlens.db import db
 from trafficlens.runtime import flask_app
 from trafficlens.services import common as common_svc
 from trafficlens.services import notifications as notifications_svc
+from trafficlens.services.volume_queue import volume_calculation_queue
 
 
 def _save_volume_lanes_service(request_data, requested_services, lanes):
@@ -356,15 +356,19 @@ def _start_volume_calculation(request_id):
         "UPDATE volumes_workflows SET status='running', error=NULL, result_json=NULL, workbook_path=?, updated_at=? WHERE request_id=?",
         (prepared_run["input_workbook"], common_svc._timestamp_now(), request_id),
     )
+    db().execute(
+        "UPDATE requests SET status='Processing' WHERE id=? AND status NOT IN ('Completed','Rejected')",
+        (request_id,),
+    )
     db().commit()
     try:
-        threading.Thread(
-            target=_run_volume_calculation,
-            args=(request_id, prepared_run),
-            name=worker_key,
-            daemon=True,
-        ).start()
-    except RuntimeError as exc:
+        volume_calculation_queue.submit(
+            request_id,
+            _run_volume_calculation,
+            request_id,
+            prepared_run,
+        )
+    except Exception as exc:
         with common_svc._outscraper_workers_lock:
             common_svc._outscraper_workers.discard(worker_key)
         db().execute(
@@ -412,12 +416,23 @@ def _run_volume_calculation(request_id, prepared_run):
             db().commit()
     except Exception as exc:
         flask_app.logger.exception("MATLAB volume calculation failed for request %s", request_id)
+        memory_failure = isinstance(exc, (MemoryError, volumes_runner.VolumeMemoryError))
+        error = (
+            volumes_runner.MEMORY_ERROR_MESSAGE
+            if memory_failure
+            else f"Excel inputs were saved and verified, but the MATLAB calculation did not complete. {str(exc)}"
+        )
         with flask_app.app_context():
             db().execute(
                 "UPDATE volumes_workflows SET status='failed', error=?, updated_at=? "
                 "WHERE request_id=? AND status='running'",
-                (f"Excel inputs were saved and verified, but the MATLAB calculation did not complete. {str(exc)}"[:1000], common_svc._timestamp_now(), request_id),
+                (error[:1000], common_svc._timestamp_now(), request_id),
             )
+            if memory_failure:
+                db().execute(
+                    "UPDATE requests SET status='Failed' WHERE id=? AND status NOT IN ('Completed','Rejected')",
+                    (request_id,),
+                )
             db().commit()
     finally:
         with common_svc._outscraper_workers_lock:
