@@ -94,6 +94,29 @@ class GroupVolumesPageTests(unittest.TestCase):
         self.assertTrue(all("point_c" in item for item in admin_links))
         self.assertFalse(any("point_c" in item for item in client_links))
 
+    def test_map_script_renders_for_both_client_and_admin_views(self):
+        gid = self.order(links=2)
+        harness = """
+const layer=()=>({addTo(){return this},bindTooltip(){return this}});
+const map={fitBounds(){}};
+const L={map:()=>map,polyline:layer,circleMarker:layer,marker:layer,divIcon:()=>({}),latLngBounds:()=>({})};
+const tiles=()=>{};
+const window={trafficLensColor:()=> '#000'};
+"""
+        for client, path in ((self.admin, f"/admin/groups/{gid}"), (self.client, f"/groups/{gid}")):
+            html = client.get(path).get_data(as_text=True)
+            match = re.search(r"(// one map with every link.*?\}\)\(\);)", html, re.S)
+            self.assertIsNotNone(match, "the map initialization script is missing")
+            with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as handle:
+                handle.write(harness + match.group(1))
+            try:
+                done = subprocess.run(["node", handle.name], capture_output=True, text=True)
+            except FileNotFoundError:
+                self.skipTest("node is not installed")
+            finally:
+                os.unlink(handle.name)
+            self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_the_client_sees_the_map_but_not_the_admin_volumes_tools(self):
         gid = self.order()
         html = self.client.get(f"/groups/{gid}").get_data(as_text=True)

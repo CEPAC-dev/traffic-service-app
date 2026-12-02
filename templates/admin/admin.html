@@ -96,9 +96,9 @@ function sectionFromHash(){const hash=location.hash.slice(1);if(hash.startsWith(
 function showSection(section){SECTIONS.forEach(name=>{document.getElementById(`t-${name}`).hidden=name!==section});document.querySelectorAll('.side-link[data-section]').forEach(link=>link.classList.toggle('active',link.dataset.section===section))}
 
 /* overview */
-const C=['#0F766E','#2563EB','#F59E0B','#0D9488','#102A43','#94A3B8'],ax={y:{beginAtZero:true,ticks:{precision:0},grid:{color:'#E4EBF2'}},x:{grid:{display:false}}},nl={plugins:{legend:{display:false}}};
-const statusColors={Pending:'#f59e0b',Processing:'#2563EB',Completed:'#16a34a',Rejected:'#DC2626'};
-new Chart(c1,{type:'doughnut',data:{labels:Object.keys(ST.by_status),datasets:[{data:Object.values(ST.by_status),backgroundColor:Object.keys(ST.by_status).map(s=>statusColors[s]||'#94a3b8')}]}});
+const color=window.trafficLensColor,C=[color('--teal-strong'),color('--palette-blue'),color('--amber'),color('--teal'),color('--navy'),color('--chart-muted')],ax={y:{beginAtZero:true,ticks:{precision:0},grid:{color:color('--chart-grid')}},x:{grid:{display:false}}},nl={plugins:{legend:{display:false}}};
+const statusColors={Pending:color('--status-pending-text'),Processing:color('--status-processing-text'),Completed:color('--status-completed-text'),Rejected:color('--status-rejected-text')};
+new Chart(c1,{type:'doughnut',data:{labels:Object.keys(ST.by_status),datasets:[{data:Object.values(ST.by_status),backgroundColor:Object.keys(ST.by_status).map(s=>statusColors[s]||color('--chart-muted'))}]}});
 new Chart(c2,{type:'bar',data:{labels:Object.keys(ST.by_service),datasets:[{data:Object.values(ST.by_service),backgroundColor:C,borderRadius:6}]},options:{...nl,scales:ax}});
 
 /* Search, filter, and paginate the request list. */
@@ -205,13 +205,13 @@ document.querySelectorAll('.period-enabled').forEach(i=>i.onchange=async()=>{
 document.getElementById('addPeriod').onclick=async()=>{
  const m=document.getElementById('addPeriodMsg');m.textContent='Adding...';
  const r=await post('/api/periods',{label:newPeriodLabel.value});
- if(!r.ok){m.textContent=r.error||'Could not add period';m.style.color='#B91C1C';return}
+ if(!r.ok){m.textContent=r.error||'Could not add period';m.style.color=window.trafficLensColor('--danger');return}
  location.hash='services';location.reload();
 };
 document.getElementById('addService').onclick=async()=>{
  const m=document.getElementById('addServiceMsg');m.textContent='Adding...';
  const r=await post('/api/services/custom',{name:newServiceName.value,unit:newServiceUnit.value,kind:newServiceKind.value});
- if(!r.ok){m.textContent=r.error||'Could not add service';m.style.color='#B91C1C';return}
+ if(!r.ok){m.textContent=r.error||'Could not add service';m.style.color=window.trafficLensColor('--danger');return}
  location.hash='services';location.reload();
 };
 
@@ -219,7 +219,7 @@ document.getElementById('addService').onclick=async()=>{
 document.getElementById('nu').onclick=async()=>{const f=document.getElementById('nf').files[0],m=document.getElementById('nm');
  if(!f){m.textContent='Choose a file first';return}m.textContent='Uploading and reading the network...';
  const fd=new FormData();fd.append('file',f);const r=await fetch('/api/network/upload',{method:'POST',body:fd}).then(x=>x.json());
- if(r.error){m.textContent=r.error;m.style.color='#B91C1C';return}location.hash='network';location.reload()};
+ if(r.error){m.textContent=r.error;m.style.color=window.trafficLensColor('--danger');return}location.hash='network';location.reload()};
 const nsb=document.getElementById('ns');
 if(nsb)nsb.onclick=async()=>{const b={};document.querySelectorAll('#t-network [data-k]').forEach(e=>b[e.dataset.k]=e.value);
  const r=await post('/api/network/config',b),m=document.getElementById('nm2');m.textContent=r.error||'Saved';if(r.ok){location.hash='network';setTimeout(()=>location.reload(),600)}};

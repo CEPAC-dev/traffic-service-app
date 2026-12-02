@@ -120,14 +120,15 @@
   const junctionQualityConsent = document.getElementById('junctionQualityConsent');
   const acceptJunctionQuality = document.getElementById('acceptJunctionQuality');
   const PERIOD_LABELS = {{ period_labels|tojson }}, MAX_LINKS = {{ max_links }};
-  const LINK_COLORS = ['#2563eb', '#9333ea', '#ea580c', '#0891b2', '#be185d', '#65a30d', '#b45309', '#4f46e5', '#0f766e', '#dc2626'];
-  let pts = [], line = null, extensionLine = null, markerC = null, route = null, seq = 0;
+  const color = window.trafficLensColor, LINK_COLORS = [color('--palette-blue'), color('--palette-purple-bright'), color('--palette-orange-bright'), color('--palette-cyan'), color('--palette-pink'), color('--palette-green-bright'), color('--palette-amber'), color('--palette-indigo'), color('--teal-strong'), color('--danger')];
+  let pts = [], line = null, extensionLine = null, markerC = null, route = null, seq = 0, userAdjustedMap = false;
   let pointCRefreshPromise = null, pointCRefreshError = null;
   let mode = 'single', links = [], periodState = {}, editingIndex = null;
   const WIZ = ['stepLink', 'stepWhen', 'stepServices']; let wiz = 0;
   const MODE_HELP = { single: 'A single link for a single study period.', multi_period: 'The same link for AM, MD, PM and more in one order.', multi_link: `Up to ${MAX_LINKS} links for one period, e.g. every entry and exit of an intersection.` };
   PERIOD_LABELS.forEach(label => periodState[label] = { checked: false, start: '', end: '' });
   const map = L.map('map', { zoomControl: false }).setView([30.0444, 31.2357], 11); L.control.zoom({ position: 'bottomright' }).addTo(map); tiles(map); const rg = L.featureGroup().addTo(map); const savedGroup = L.featureGroup().addTo(map);
+  map.on('zoomstart dragstart', () => { userAdjustedMap = true; });
   const fmt = p => [+p.lat.toFixed(6), +p.lng.toFixed(6)];
   const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const setVerdict = (state, html) => { info.dataset.state = state; info.innerHTML = html; };
@@ -340,8 +341,8 @@
     if (markerC) { rg.removeLayer(markerC); markerC = null }
     if (pts.length < 2) return;
     const a = pts[0].getLatLng(), b = pts[1].getLatLng(), road = route && route.path;
-    line = L.polyline(road ? route.path : [a, b], { color: '#0D9488', weight: 5, dashArray: road ? null : '8 8' }).addTo(rg);
-    if (canPreviewPointC && route?.extensionPath?.length) extensionLine = L.polyline(route.extensionPath, { color: '#2563eb', weight: 4, dashArray: '6 6' }).addTo(rg);
+    line = L.polyline(road ? route.path : [a, b], { color: window.trafficLensColor('--teal-strong'), weight: 5, dashArray: road ? null : '8 8' }).addTo(rg);
+    if (canPreviewPointC && route?.extensionPath?.length) extensionLine = L.polyline(route.extensionPath, { color: window.trafficLensColor('--palette-blue'), weight: 4, dashArray: '6 6' }).addTo(rg);
     if (canPreviewPointC && route?.pointC) markerC = L.marker(route.pointC, { icon: L.divIcon({ className: 'point-c-marker', html: 'C', iconSize: [28, 28], iconAnchor: [14, 14] }) }).addTo(rg).bindTooltip('C · calculated', { permanent: true, direction: 'top' });
   }
   async function fetchRoadRoute(a, b) {
@@ -468,7 +469,7 @@
     }
     updateCoordinates();
     draw();
-    if (route.road) map.fitBounds(L.latLngBounds([...route.path, ...(canPreviewPointC ? route.extensionPath || [] : [])]), { padding: [25, 25], maxZoom: 16 });
+    if (route.road && !userAdjustedMap) map.fitBounds(L.latLngBounds([...route.path, ...(canPreviewPointC ? route.extensionPath || [] : [])]), { padding: [25, 25], maxZoom: 16 });
     const pointCInfo = canPreviewPointC && route.pointC ? `<span>Delta (straight A–B): ${(a.distanceTo(b) / 1000).toFixed(3)} km<br>Ratio: ${route.ratio.toFixed(3)}<br>New distance beyond B: ${(route.newDistance / 1000).toFixed(3)} km<br>Road distance A→C: ${(route.routeDistanceToC / 1000).toFixed(3)} km<br>Point C: ${fmt({lat:route.pointC[0],lng:route.pointC[1]}).join(', ')}</span>` : '';
     if (route.road) {
       const found = route.junctions;
@@ -571,7 +572,7 @@
   go.onclick = async () => {
     const s = q.value.trim(); if (!s) return; try {
       const r = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(s))).json();
-      if (r[0]) { const b = r[0].boundingbox.map(Number); map.fitBounds([[b[0], b[2]], [b[1], b[3]]]) } else alert('Place not found.')
+      if (r[0]) { const b = r[0].boundingbox.map(Number); userAdjustedMap = true; map.fitBounds([[b[0], b[2]], [b[1], b[3]]]) } else alert('Place not found.')
     } catch (e) { alert('Search failed. Check your connection.') }
   };
   q.onkeydown = e => { if (e.key === 'Enter') go.click() };

@@ -1,5 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ APP_NAME }}</title>
+<script>(function(){var theme=localStorage.getItem('trafficlens-theme');if(theme==='dark'||theme==='light')document.documentElement.dataset.theme=theme;window.trafficLensTheme=function(){return document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')};window.trafficLensColor=function(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim()}})()</script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -46,6 +47,7 @@
     <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Toggle sidebar" aria-expanded="true"><span>☰</span></button>
     <div class="topbar-context"><b>{% if me.get('role')=='admin' %}Admin workspace{% else %}Traffic services{% endif %}</b><small>{% if me.get('role')=='admin' %}Requests · Processing · Review{% else %}Services · Requests · Results{% endif %}</small></div>
     <div class="topbar-actions">
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme" data-tooltip="Switch to dark theme">☾</button>
       <div class="notif-menu" id="notifMenu">
         <button class="topbar-notifications" id="notifToggle" type="button" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-controls="notifPanel">♧<span id="notificationBadge" class="notification-badge" {% if not unread_notifications %}hidden{% endif %}>{{unread_notifications}}</span></button>
         <section class="notif-panel" id="notifPanel" role="dialog" aria-label="Notifications" hidden>
@@ -64,21 +66,32 @@
   </header>
   <main class="app-content">
 {% else %}
-<div class="public-shell"><header class="public-topbar"><a class="brand" href="{{url_for('public.index')}}">🚦 {{APP_NAME}}</a><nav><a href="{{url_for('public.index')}}">Home</a><a href="{{url_for('public.login')}}">Sign in</a><a href="{{url_for('public.register')}}">Create account</a></nav></header><main class="public-content">
+<div class="public-shell"><header class="public-topbar"><a class="brand" href="{{url_for('public.index')}}">🚦 {{APP_NAME}}</a><button class="public-nav-toggle" id="publicNavToggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="publicNavigation">☰</button><nav id="publicNavigation"><a href="{{url_for('public.index')}}">Home</a><a href="{{url_for('public.login')}}">Sign in</a><a href="{{url_for('public.register')}}">Create account</a><button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark theme" title="Switch to dark theme" data-tooltip="Switch to dark theme">&#9790;</button></nav></header><main class="public-content">
 {% endif %}
 {% for category, m in get_flashed_messages(with_categories=true) %}<div class="flash flash-{{category}}" role="status">{{ m }}</div>{% endfor %}
 {% block body %}{% endblock %}
 {% if me.get('uid') %}</main></div></div>{% else %}</main></div>{% endif %}
 <script>
 const tiles=m=>L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(m);
-const appShell=document.getElementById('appShell'),sidebarToggle=document.getElementById('sidebarToggle'),sidebarScrim=document.getElementById('sidebarScrim');
+const appShell=document.getElementById('appShell'),appSidebar=document.getElementById('appSidebar'),sidebarToggle=document.getElementById('sidebarToggle'),sidebarScrim=document.getElementById('sidebarScrim');
 if(appShell&&sidebarToggle){
  const mobileSidebar=()=>window.matchMedia('(max-width: 900px)').matches;
- sidebarToggle.addEventListener('click',()=>{if(mobileSidebar()){const open=appShell.classList.toggle('sidebar-open');sidebarToggle.setAttribute('aria-expanded',String(open));sidebarScrim.hidden=!open}else{const collapsed=appShell.classList.toggle('sidebar-collapsed');sidebarToggle.setAttribute('aria-expanded',String(!collapsed));localStorage.setItem('trafficlens-sidebar-collapsed',String(collapsed))}});
- if(localStorage.getItem('trafficlens-sidebar-collapsed')==='true'&&!mobileSidebar())appShell.classList.add('sidebar-collapsed');
- sidebarScrim.addEventListener('click',()=>{appShell.classList.remove('sidebar-open');sidebarScrim.hidden=true;sidebarToggle.setAttribute('aria-expanded','false')});
- document.querySelectorAll('.app-sidebar a').forEach(link=>link.addEventListener('click',()=>{if(mobileSidebar()){appShell.classList.remove('sidebar-open');sidebarScrim.hidden=true;sidebarToggle.setAttribute('aria-expanded','false')}}));
- window.addEventListener('resize',()=>{if(!mobileSidebar()){appShell.classList.remove('sidebar-open');sidebarScrim.hidden=true}});
+ const setMobileSidebar=open=>{appShell.classList.toggle('sidebar-open',open);sidebarToggle.setAttribute('aria-expanded',String(open));sidebarScrim.hidden=!open;appSidebar.setAttribute('aria-hidden',String(!open))};
+ if(mobileSidebar())setMobileSidebar(false);
+ else{const collapsed=localStorage.getItem('trafficlens-sidebar-collapsed')==='true';appShell.classList.toggle('sidebar-collapsed',collapsed);sidebarToggle.setAttribute('aria-expanded',String(!collapsed))}
+ sidebarToggle.addEventListener('click',()=>{if(mobileSidebar())setMobileSidebar(!appShell.classList.contains('sidebar-open'));else{const collapsed=appShell.classList.toggle('sidebar-collapsed');sidebarToggle.setAttribute('aria-expanded',String(!collapsed));localStorage.setItem('trafficlens-sidebar-collapsed',String(collapsed))}});
+ sidebarScrim.addEventListener('click',()=>setMobileSidebar(false));
+ document.querySelectorAll('.app-sidebar a').forEach(link=>link.addEventListener('click',()=>{if(mobileSidebar())setMobileSidebar(false)}));
+ window.addEventListener('resize',()=>{if(mobileSidebar())setMobileSidebar(false);else{appShell.classList.remove('sidebar-open');sidebarScrim.hidden=true;appSidebar.removeAttribute('aria-hidden');const collapsed=localStorage.getItem('trafficlens-sidebar-collapsed')==='true';appShell.classList.toggle('sidebar-collapsed',collapsed);sidebarToggle.setAttribute('aria-expanded',String(!collapsed))}});
+}
+const publicTopbar=document.querySelector('.public-topbar'),publicNavToggle=document.getElementById('publicNavToggle');
+if(publicTopbar&&publicNavToggle){
+ const publicNavigation=document.getElementById('publicNavigation');
+ const setPublicMenu=open=>{publicTopbar.classList.toggle('public-menu-open',open);publicNavToggle.setAttribute('aria-expanded',String(open));publicNavToggle.setAttribute('aria-label',open?'Close navigation menu':'Open navigation menu')};
+ publicNavToggle.addEventListener('click',()=>setPublicMenu(!publicTopbar.classList.contains('public-menu-open')));
+ publicNavigation.querySelectorAll('a').forEach(link=>link.addEventListener('click',()=>setPublicMenu(false)));
+ document.addEventListener('keydown',event=>{if(event.key==='Escape')setPublicMenu(false)});
+ window.addEventListener('resize',()=>{if(!window.matchMedia('(max-width: 600px)').matches)setPublicMenu(false)});
 }
 const notificationBadge=document.getElementById('notificationBadge');
 if(notificationBadge){
@@ -158,5 +171,13 @@ if(notifToggle){
  document.getElementById('notifReadAll').onclick=async()=>{try{await api('/api/notifications/read-all');await load()}catch(e){alert(e.message)}};
  document.getElementById('notifClear').onclick=async()=>{if(!confirm('Delete all your notifications?'))return;try{await api('/api/notifications/clear');setBadge(0);empty('No notifications.')}catch(e){alert(e.message)}};
  window.setInterval(()=>{if(!panel.hidden)load()},20000);
+}
+</script>
+<script>
+const themeToggle=document.getElementById('themeToggle');
+if(themeToggle){
+ const syncThemeToggle=()=>{const dark=window.trafficLensTheme()==='dark',label=`Switch to ${dark?'light':'dark'} theme`;themeToggle.textContent=dark?'☀':'☾';themeToggle.setAttribute('aria-label',label);themeToggle.title=label;themeToggle.dataset.tooltip=label};
+ syncThemeToggle();
+ themeToggle.addEventListener('click',()=>{const next=window.trafficLensTheme()==='dark'?'light':'dark';localStorage.setItem('trafficlens-theme',next);document.documentElement.dataset.theme=next;syncThemeToggle();if(document.querySelector('canvas,.leaflet-container'))location.reload()});
 }
 </script>{% block js %}{% endblock %}</body></html>

@@ -124,7 +124,7 @@ const HAS_CLIENT_DIRECTIONS={{ 'true' if 'speed' in r.services or 'travel' in r.
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),pad=n=>String(n).padStart(2,'0');
 const coordinate=p=>p.map(value=>Number(value).toFixed(6)).join(', ');
 requestPointA.textContent=coordinate(REQ.coords[0]);requestPointB.textContent=coordinate(REQ.coords[1]);
-const map=L.map('rmap');tiles(map);const pg=L.polyline(REQ.path,{color:'#0D9488',weight:5}).addTo(map);
+const map=L.map('rmap');tiles(map);const pg=L.polyline(REQ.path,{color:window.trafficLensColor('--teal-strong'),weight:5}).addTo(map);
 REQ.coords.forEach((p,i)=>L.marker(p).addTo(map).bindTooltip(i?'B':'A',{permanent:true,direction:'top'}));
 if(REQ.point_c){L.marker(REQ.point_c,{icon:L.divIcon({className:'point-c-marker',html:'C',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(map).bindTooltip('C · calculated',{permanent:true,direction:'top'});map.fitBounds(L.latLngBounds([...REQ.path,REQ.point_c]),{padding:[40,40]})}else map.fitBounds(pg.getBounds(),{padding:[40,40]});
 const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());

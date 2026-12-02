@@ -42,10 +42,10 @@ if(GROUP_PANELS.includes(location.hash.slice(1)))showPanel(location.hash.slice(1
 // one map with every link of the order
 (function(){
  const links={{ map_links|tojson }};if(!links.length||typeof L==='undefined')return;
- const map=L.map('groupMap');tiles(map);const colors=['#0D9488','#2563EB','#C2410C','#7C3AED','#BE185D','#4D7C0F','#0369A1','#B45309'];const all=[];
- links.forEach((link,i)=>{const color=colors[i%colors.length],line=L.polyline(link.path,{color,weight:5}).addTo(map);
+ const map=L.map('groupMap');tiles(map);const themeColor=window.trafficLensColor,colors=[themeColor('--teal-strong'),themeColor('--palette-blue'),themeColor('--palette-orange'),themeColor('--palette-violet'),themeColor('--palette-pink'),themeColor('--palette-green'),themeColor('--palette-sky'),themeColor('--palette-amber')];const all=[];
+ links.forEach((link,i)=>{const linkColor=colors[i%colors.length],line=L.polyline(link.path,{color:linkColor,weight:5}).addTo(map);
   line.bindTooltip('Link '+link.label,{permanent:true,direction:'top',className:'link-tag'});all.push(...link.path);
-  link.coords.forEach((p,k)=>L.circleMarker(p,{radius:5,color,fillColor:'#fff',fillOpacity:1,weight:2}).addTo(map).bindTooltip(k?'B':'A'));
+  link.coords.forEach((p,k)=>L.circleMarker(p,{radius:5,color:linkColor,fillColor:themeColor('--road-mark'),fillOpacity:1,weight:2}).addTo(map).bindTooltip(k?'B':'A'));
   if(link.point_c){L.marker(link.point_c,{icon:L.divIcon({className:'point-c-marker',html:'C',iconSize:[24,24],iconAnchor:[12,12]})}).addTo(map).bindTooltip('Link '+link.no+' · C');all.push(link.point_c)}});
  map.fitBounds(L.latLngBounds(all),{padding:[30,30]});
 })();
