@@ -67,6 +67,7 @@ class RequestDeletionTests(unittest.TestCase):
         self.assertEqual(dashboard.status_code, 200)
         self.assertIn(b"Delete all requests", dashboard.data)
         self.assertIn(f'class="btn alt delete-request" data-id="{request_id}"'.encode(), dashboard.data)
+        self.assertIn(f'class="btn alt btn-small delete-request" type="button" data-id="{request_id}"'.encode(), dashboard.data)
         job_id = "delete-linked-workflow"
         with traffic.app.app_context():
             traffic.db().execute(

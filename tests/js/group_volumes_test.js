@@ -118,6 +118,16 @@ test('approveAll waits until every link is ready and sends nothing before that',
   assert.strictEqual(api.calls.length, 0);
 });
 
+test('all links ready for review enables the group approval state', () => {
+  const readyStates = Array.from({ length: 8 }, (_, id) => ({
+    id: id + 1, volumes: { status: 'ready_for_review' },
+  }));
+  assert.strictEqual(GV.readyForApproval(Array.from({ length: 8 }), readyStates), true);
+  readyStates[7].volumes.status = 'running';
+  assert.strictEqual(GV.readyForApproval(Array.from({ length: 8 }), readyStates), false);
+  assert.strictEqual(GV.readyForApproval(Array.from({ length: 9 }), readyStates), false);
+});
+
 test('approveAll approves each ready link once and skips links already sent', async () => {
   const api = fakeApi({ 'POST /api/requests/1/volumes/confirm': () => ok({ ok: true }), 'POST /api/requests/3/volumes/confirm': () => bad('Already confirmed.', 409) });
   const states = [{ id: 1, volumes: { status: 'ready_for_review' } }, { id: 2, volumes: { status: 'sent' } }, { id: 3, volumes: { status: 'ready_for_review' } }];

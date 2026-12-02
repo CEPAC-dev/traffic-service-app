@@ -121,7 +121,7 @@
   const acceptJunctionQuality = document.getElementById('acceptJunctionQuality');
   const PERIOD_LABELS = {{ period_labels|tojson }}, MAX_LINKS = {{ max_links }};
   const color = window.trafficLensColor, LINK_COLORS = [color('--palette-blue'), color('--palette-purple-bright'), color('--palette-orange-bright'), color('--palette-cyan'), color('--palette-pink'), color('--palette-green-bright'), color('--palette-amber'), color('--palette-indigo'), color('--teal-strong'), color('--danger')];
-  let pts = [], line = null, extensionLine = null, markerC = null, route = null, seq = 0, userAdjustedMap = false;
+  let pts = [], line = null, extensionLine = null, markerC = null, searchMarker = null, route = null, seq = 0, userAdjustedMap = false;
   let pointCRefreshPromise = null, pointCRefreshError = null;
   let mode = 'single', links = [], periodState = {}, editingIndex = null;
   const WIZ = ['stepLink', 'stepWhen', 'stepServices']; let wiz = 0;
@@ -571,8 +571,21 @@
   solve();
   go.onclick = async () => {
     const s = q.value.trim(); if (!s) return; try {
-      const r = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(s))).json();
-      if (r[0]) { const b = r[0].boundingbox.map(Number); userAdjustedMap = true; map.fitBounds([[b[0], b[2]], [b[1], b[3]]]) } else alert('Place not found.')
+      const response = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(s));
+      if (!response.ok) throw new Error(`Place search returned HTTP ${response.status}`);
+      const results = await response.json();
+      if (results[0]) {
+        const place = results[0], position = [Number(place.lat), Number(place.lon)];
+        if (!position.every(Number.isFinite)) throw new Error('Place search returned invalid coordinates.');
+        if (searchMarker) map.removeLayer(searchMarker);
+        searchMarker = L.marker(position).addTo(map);
+        if (place.display_name) searchMarker.bindPopup(esc(place.display_name)).openPopup();
+        userAdjustedMap = true;
+        if (place.boundingbox?.length === 4) {
+          const [south, north, west, east] = place.boundingbox.map(Number);
+          map.fitBounds([[south, west], [north, east]], { maxZoom: 15 });
+        } else map.setView(position, 15);
+      } else alert('Place not found.')
     } catch (e) { alert('Search failed. Check your connection.') }
   };
   q.onkeydown = e => { if (e.key === 'Enter') go.click() };

@@ -244,5 +244,11 @@
     return { label: 'Waiting for inputs', tone: 'wait' };
   }
 
-  return { create, stage, routeTimestamp, defaultWindow, coordinate };
+  function readyForApproval(children, states) {
+    return states.length === children.length && states.every(state =>
+      state.volumes && ['ready_for_review', 'sent'].includes(state.volumes.status)
+    );
+  }
+
+  return { create, stage, readyForApproval, routeTimestamp, defaultWindow, coordinate };
 });

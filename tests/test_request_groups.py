@@ -110,6 +110,14 @@ class RequestGroupTests(unittest.TestCase):
         self.assertIn("calculatePointC(A, B, A.distanceTo(B) / 1000)", page)
         self.assertNotIn("use Edit on the links added before you chose it", page)
 
+    def test_place_search_adds_a_marker_and_opens_its_name(self):
+        client = self.login(self.client_id, "client", "Group client")
+        response = client.get("/study")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("searchMarker = L.marker(position).addTo(map)", page)
+        self.assertIn("searchMarker.bindPopup(esc(place.display_name)).openPopup()", page)
+
     def test_client_sees_one_report_only_after_admin_sends_the_group(self):
         client = self.login(self.client_id, "client", "Group client")
         admin = self.login(self.admin_id, "admin", "Group admin")

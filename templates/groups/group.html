@@ -68,7 +68,7 @@ document.getElementById('tmApprove')?.addEventListener('click',e=>{if(confirm('R
  const children={{ volume_children|tojson }},$=id=>document.getElementById(id),tbody=$('gvTable').querySelector('tbody');
  const request=async(method,url,body)=>{try{const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(body||{}),cache:'no-store'});let data=null;try{data=await r.json()}catch(e){}return{ok:r.ok,status:r.status,data}}catch(e){return{ok:false,status:0,data:{error:e.message}}}};
  const gv=GroupVolumes.create(request),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
- let states=[],busy=false,lastRefresh=0;const typed={};
+ let states=[],polling=false,pollAgain=false,actionBusy=false,lastRefresh=0;const typed={},renderedRows=new Map();
  const volumeOf=s=>{const h=s.volumes&&s.volumes.result&&s.volumes.result.hourly;return h&&h.length?Math.round(h.reduce((t,i)=>t+Number(i.value),0)):null};
  function render(){
   const by=Object.fromEntries(states.map(s=>[s.id,s]));
@@ -77,14 +77,31 @@ document.getElementById('tmApprove')?.addEventListener('click',e=>{if(confirm('R
    const mk=Object.assign({},initialReuse[c.id]||{},reusedNow[c.id]||{}),reusedNote=Object.keys(mk).length?`<small class="request-subtext">Reused: ${[mk.directions?'speeds from REQ-'+mk.directions:'',mk.freeflow?'free-flow from REQ-'+mk.freeflow:''].filter(Boolean).join(', ')}</small>`:'';
    const note=reusedNote+(s.volumes&&s.volumes.error?`<small class="request-subtext">${esc(s.volumes.error)}</small>`:'');
    const v=volumeOf(s);
-   return `<tr><td><b>Link ${c.link_no}</b></td><td>${esc(c.period)}</td><td><input type="number" min="1" max="12" step="1" style="width:76px" data-lanes="${c.id}" value="${esc(lanes)}" ${locked?'disabled':''} aria-label="Lanes of link ${c.link_no}"></td><td><span class="b ${st.tone==='good'?'Completed':st.tone==='bad'?'Rejected':'Processing'}">${esc(st.label)}</span>${note}</td><td>${v===null?'-':v.toLocaleString()}</td><td><a class="btn btn-small" href="/admin/requests/${c.id}#svc-volumes">Details</a></td></tr>`}).join('');
-  tbody.querySelectorAll('[data-lanes]').forEach(i=>i.oninput=()=>{typed[i.dataset.lanes]=i.value});
-  const ready=states.length===children.length&&states.every(s=>s.volumes&&['ready_for_review','sent'].includes(s.volumes.status));
+   const rowState=JSON.stringify([st.label,st.tone,locked,lanes,note,v]);
+   if(renderedRows.get(c.id)!==rowState){
+    const markup=`<tr data-request-id="${c.id}"><td><b>Link ${c.link_no}</b></td><td>${esc(c.period)}</td><td><input type="number" min="1" max="12" step="1" style="width:76px" data-lanes="${c.id}" value="${esc(lanes)}" ${locked?'disabled':''} aria-label="Lanes of link ${c.link_no}"></td><td><span class="b ${st.tone==='good'?'Completed':st.tone==='bad'?'Rejected':'Processing'}">${esc(st.label)}</span>${note}</td><td>${v===null?'-':v.toLocaleString()}</td><td><a class="btn btn-small" href="/admin/requests/${c.id}#svc-volumes">Details</a></td></tr>`;
+    const holder=document.createElement('tbody');holder.innerHTML=markup;
+    const existing=tbody.querySelector(`tr[data-request-id="${c.id}"]`);
+    if(existing)existing.replaceWith(holder.firstElementChild);else tbody.append(holder.firstElementChild);
+    renderedRows.set(c.id,rowState);
+   }
+  });
+  tbody.oninput=event=>{const input=event.target.closest('[data-lanes]');if(input)typed[input.dataset.lanes]=input.value};
+  const ready=GroupVolumes.readyForApproval(children,states);
   const allSent=states.length&&states.every(s=>s.volumes&&s.volumes.status==='sent');
-  $('gvApprove').disabled=!ready||allSent||busy;
+  $('gvApprove').disabled=!ready||allSent||actionBusy;
   const badge=$('gvBadge');badge.textContent=allSent?'All sent':ready?'Ready to approve':'In progress';badge.className='b '+(allSent?'Completed':ready?'Processing':'Pending');
  }
- async function poll(){if(busy)return;busy=true;try{states=await gv.loadStates(children);render();if(Date.now()-lastRefresh>15000){lastRefresh=Date.now();if(await gv.refreshRunning(states))setTimeout(poll,800)}}finally{busy=false}}
+ async function poll(){
+  if(document.hidden)return;
+  if(polling){pollAgain=true;return}
+  polling=true;
+  try{
+   states=await gv.loadStates(children);render();
+   if(Date.now()-lastRefresh>15000){lastRefresh=Date.now();if(await gv.refreshRunning(states))setTimeout(poll,800)}
+  }catch(error){say(`Live status update failed: ${error.message||'Please check your connection.'}`)}
+  finally{polling=false;if(pollAgain){pollAgain=false;setTimeout(poll,0)}}
+ }
  const say=t=>{$('gvMsg').textContent=t};
  const report=(label,results)=>{const bad=results.filter(r=>!r.ok);say(bad.length?`${label}: ${results.length-bad.length} done, ${bad.length} failed. `+bad.map(r=>`Link ${(children.find(c=>c.id===r.id)||{}).link_no}: ${r.error}`).join(' · '):`${label}: ${results.length} done.`)};
  let reuseFound={},reuseChoice={speeds:false,freeflow:false};const reusedNow={};
@@ -115,7 +132,7 @@ document.getElementById('tmApprove')?.addEventListener('click',e=>{if(confirm('R
  $('gvCostAck').onchange=()=>drawPlan();
  $('gvCancelSend').onclick=()=>$('gvDialog').close();
  $('gvConfirmSend').onclick=async()=>{
-  $('gvConfirmSend').disabled=true;const parts=gv.split(gv.plan(children,states),reuseFound,reuseChoice);$('gvDialog').close();busy=true;
+  $('gvConfirmSend').disabled=true;const parts=gv.split(gv.plan(children,states),reuseFound,reuseChoice);$('gvDialog').close();actionBusy=true;
   try{
    const all=[];
    if(parts.directionsReuse.length){say('Reusing the earlier speeds...');const r=await gv.reuse(parts.directionsReuse,'directions',reuseFound);r.filter(x=>x.ok).forEach(x=>{reusedNow[x.id]=Object.assign(reusedNow[x.id]||{},{directions:x.source_request_id})});all.push(...r)}
@@ -123,22 +140,24 @@ document.getElementById('tmApprove')?.addEventListener('click',e=>{if(confirm('R
    if(parts.freeflowReuse.length){say('Reusing the earlier free-flow speeds...');const r=await gv.reuse(parts.freeflowReuse,'freeflow',reuseFound);r.filter(x=>x.ok).forEach(x=>{reusedNow[x.id]=Object.assign(reusedNow[x.id]||{},{freeflow:x.source_request_id})});all.push(...r)}
    if(parts.freeflowSend.length){say('Sending the free-flow requests...');all.push(...await gv.sendFreeflow(parts.freeflowSend))}
    report('API requests',all);
-  }finally{busy=false}
+  }finally{actionBusy=false}
   poll();
  };
  $('gvSaveLanes').onclick=async()=>{
   const lanes={};children.forEach(c=>{const s=states.find(x=>x.id===c.id),v=typed[c.id]!==undefined?typed[c.id]:((s&&s.volumes&&s.volumes.lanes)||c.suggested_lanes);if(v)lanes[c.id]=v});
-  busy=true;say('Saving the lane counts...');
-  try{report('Lane counts',await gv.saveLanes(children,states,lanes))}finally{busy=false}
+  actionBusy=true;say('Saving the lane counts...');
+  try{report('Lane counts',await gv.saveLanes(children,states,lanes))}finally{actionBusy=false}
   poll();
  };
  $('gvApprove').onclick=async()=>{
   if(!confirm('Approve and send the Traffic volumes of all {{ volume_children|length }} requests of GRP-{{g.id}}?'))return;
-  busy=true;say('Approving...');let outcome;try{outcome=await gv.approveAll(children,states)}finally{busy=false}
+  actionBusy=true;$('gvApprove').disabled=true;say('Approving...');let outcome;try{outcome=await gv.approveAll(children,states)}finally{actionBusy=false}
   if(!outcome.ok&&outcome.waiting.length)say('Not every link is ready yet.');else report('Approval',outcome.results);
   poll();
  };
- poll();setInterval(poll,5000);
+ poll();setInterval(poll,2000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+ window.addEventListener('focus',poll);
 })();
 </script>{% endif %}{% if admin_view %}<script>
 document.getElementById('deleteGroup').onclick=async()=>{
