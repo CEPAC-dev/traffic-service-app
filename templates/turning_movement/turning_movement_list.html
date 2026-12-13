@@ -10,7 +10,11 @@
         {% else %}Enter the vehicles counted entering and leaving an intersection and get how many turn left, go straight or turn right.{% endif %}
       </p>
     </div>
-    <a class="tm-btn" href="{{ url_for('turning.new') }}">New study</a>
+    <div class="tm-head-actions">
+      <a class="tm-btn" href="{{ url_for('turning.new') }}">New 4-leg study</a>
+      <a class="tm-btn tm-btn-quiet" href="{{ url_for('turning.new', kind='three_leg') }}">New 3-leg study</a>
+      <a class="tm-btn tm-btn-quiet" href="{{ url_for('turning.new', kind='riro') }}">New RIRO study</a>
+    </div>
   </header>
 
   <nav class="tm-seg" aria-label="Filter by status">
@@ -28,6 +32,7 @@
     <div class="tm-row tm-row-item" role="row">
       <a class="tm-row-id tm-link" role="cell" href="{{ url_for('turning.view', study_id=r.id) }}">TM-{{ r.id }}</a>
       <div role="cell"><a class="tm-row-title" href="{{ url_for('turning.view', study_id=r.id) }}">{{ r.title }}</a>
+        <span class="tm-row-by">{{ kinds[r.kind].short }}</span>
         {% if is_admin %}<span class="tm-row-by">{{ r.owner_name }}</span>{% endif %}</div>
       <span class="tm-row-periods" role="cell">{{ r.period_count }}</span>
       <span role="cell"><span class="tm-status" data-s="{{ r.status }}">{{ r.status }}</span></span>

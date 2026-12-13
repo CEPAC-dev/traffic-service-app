@@ -97,6 +97,13 @@ def init():
     ):
         if column not in volume_cols:
             c.execute(f"ALTER TABLE volumes_workflows ADD COLUMN {column} {definition}")
+    # Turning-movement studies gained a kind (four_leg / three_leg / riro) and, for RIRO, four U-turn totals per period.
+    for table, column, definition in (
+        ("turning_movement_studies", "kind", "TEXT NOT NULL DEFAULT 'four_leg'"),
+        ("turning_movement_periods", "u_turns_json", "TEXT"),
+    ):
+        if column not in {row[1] for row in c.execute(f"PRAGMA table_info({table})")}:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
     interrupted = [row[0] for row in c.execute("SELECT request_id FROM volumes_workflows WHERE status='running'")]
     if interrupted:
         stamp = common_svc._timestamp_now()

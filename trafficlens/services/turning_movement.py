@@ -141,22 +141,40 @@ def _validate(inflows, outflows, classes, legs):
     return tuple(legs), inflows, outflows, classes
 
 
+# Three legs form a T: leg 1 on the right, leg 2 on the left, leg 3 at the bottom (the side road), the same
+# places the drawings use. Row = from leg, column = to leg.
+_TURN_THREE_LEGS = (("u_turn", "through", "left"),
+                    ("through", "u_turn", "right"),
+                    ("right", "left", "u_turn"))
+
+
 def turn_type(from_leg, to_leg, legs=4):
-    """Which kind of turn a vehicle makes going from one leg to another (four-leg intersections only)."""
-    if legs != 4:
-        raise TurningMovementError("Turn types are only defined for four-leg intersections.")
-    return _TURN_BY_STEP[(to_leg - from_leg) % 4]
+    """Which kind of turn a vehicle makes going from one leg to another (three- and four-leg intersections)."""
+    if legs == 4:
+        return _TURN_BY_STEP[(to_leg - from_leg) % 4]
+    if legs == 3:
+        return _TURN_THREE_LEGS[from_leg][to_leg]
+    raise TurningMovementError("Turn types are only defined for three- and four-leg intersections.")
+
+
+def applicable_turns(legs):
+    """For every leg, the turn types that exist there. All four with four legs; a T has no right turn from leg 1,
+    no left turn from leg 2 and no through movement from the side road."""
+    return [tuple(kind for kind in TURN_TYPES if any(turn_type(i, j, legs) == kind for j in range(legs)))
+            for i in range(legs)]
 
 
 def classes_from_turn_classes(turn_classes):
-    """Turn a per-leg {u_turn, left, through, right} table into the class matrix the method uses."""
-    if len(turn_classes) != 4:
+    """Turn a per-leg {u_turn, left, through, right} table into the class matrix the method uses (3 or 4 legs).
+    On a three-leg intersection the turns that do not exist (see applicable_turns) are simply left out."""
+    count = len(turn_classes)
+    if count not in (3, 4):
         raise TurningMovementError("Give the turn classes of all four legs.")
     matrix = []
     for i, leg in enumerate(turn_classes):
         row = []
-        for j in range(4):
-            kind = turn_type(i, j)
+        for j in range(count):
+            kind = turn_type(i, j, count)
             value = leg.get(kind)
             if isinstance(value, bool) or value not in (0, 1, 2, 3):
                 raise TurningMovementError(f"The class of the {TURN_LABELS[kind].lower()} turn must be 0, 1, 2 or 3.")
@@ -166,10 +184,18 @@ def classes_from_turn_classes(turn_classes):
 
 
 def movements_by_leg(result):
-    """Rounded vehicle counts per leg and turn type, e.g. [{"u_turn": 177, "right": 269, ...}, ...]."""
-    if len(result.legs) != 4:
-        raise TurningMovementError("Turn types are only defined for four-leg intersections.")
-    return [{turn_type(i, j): result.rounded[i][j] for j in range(4)} for i in range(4)]
+    """Rounded vehicle counts per leg and turn type, e.g. [{"u_turn": 177, "right": 269, ...}, ...].
+    A turn that does not exist on a three-leg intersection counts 0."""
+    count = len(result.legs)
+    if count not in (3, 4):
+        raise TurningMovementError("Turn types are only defined for three- and four-leg intersections.")
+    movements = []
+    for i in range(count):
+        row = dict.fromkeys(TURN_TYPES, 0)
+        for j in range(count):
+            row[turn_type(i, j, count)] = result.rounded[i][j]
+        movements.append(row)
+    return movements
 
 
 # ------------------------------------------------------------ ordered method

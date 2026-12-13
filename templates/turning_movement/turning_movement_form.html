@@ -11,7 +11,7 @@
   <table class="tm-counts">
     <thead><tr><th scope="col">Leg</th><th scope="col"><span class="tm-k tm-k-in">Entering</span></th><th scope="col"><span class="tm-k tm-k-out">Leaving</span></th></tr></thead>
     <tbody>
-      {% for i in range(4) %}<tr>
+      {% for i in range(leg_count) %}<tr>
         <th scope="row" class="tm-legname" data-i="{{ i }}">{{ legs[i] }}</th>
         <td><input class="tm-input tm-num" name="in_{{ k }}_{{ i }}" value="{{ p.inflows[i] }}" inputmode="decimal" autocomplete="off" required aria-label="Vehicles entering from leg {{ i + 1 }}"></td>
         <td><input class="tm-input tm-num" name="out_{{ k }}_{{ i }}" value="{{ p.outflows[i] }}" inputmode="decimal" autocomplete="off" required aria-label="Vehicles leaving by leg {{ i + 1 }}"></td>
@@ -19,6 +19,18 @@
     </tbody>
     <tfoot><tr><th scope="row">Total</th><td data-total-in></td><td data-total-out></td></tr></tfoot>
   </table>
+  {% if kind == 'riro' %}
+  <table class="tm-counts tm-uturns">
+    <caption class="tm-help">U-turn totals of this period</caption>
+    <thead><tr><th scope="col">Total</th><th scope="col">Movements it adds up (from leg &rarr; to leg)</th><th scope="col">Vehicles</th></tr></thead>
+    <tbody>
+      {% for i, cells in ((0, '3&rarr;2, 3&rarr;3, 4&rarr;2, 4&rarr;3'), (1, '2&rarr;2'), (2, '1&rarr;1, 1&rarr;4, 2&rarr;1, 2&rarr;4'), (3, '4&rarr;4')) %}<tr>
+        <th scope="row">U-turn {{ i + 1 }}</th><td class="tm-muted" style="text-align:left">{{ cells|safe }}</td>
+        <td><input class="tm-input tm-num" name="u_{{ k }}_{{ i }}" value="{{ p.u_turns[i] }}" inputmode="decimal" autocomplete="off" required aria-label="U-turn total {{ i + 1 }}"></td>
+      </tr>{% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
 </section>
 {% endmacro %}
 {% set legs = values.legs %}
@@ -27,26 +39,43 @@
   <a class="tm-back tm-link" href="{{ url_for('turning.view', study_id=study.id) if study else url_for('turning.index') }}">{{ 'Back to TM-%d'|format(study.id) if study else 'All studies' }}</a>
   <header class="tm-head"><div>
     <h1 class="tm-title">{% if study %}Edit {{ study.title }}{% else %}New study{% endif %}</h1>
-    <p class="tm-sub">One four-leg intersection. Count the vehicles that enter and leave through each leg, once per period.</p>
+    <p class="tm-sub">{{ kind_label }}. Count the vehicles that enter and leave through each leg, once per period.</p>
   </div></header>
 
   <div class="tm-split tm-split-form">
-    <form method="post" id="tmForm" novalidate>
+    <form method="post" id="tmForm" data-legs="{{ leg_count }}" novalidate>
+      <input type="hidden" name="kind" value="{{ kind }}">
       {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
 
       <section class="tm-section">
         <h2 class="tm-h2">Intersection</h2>
         <label class="tm-field"><span>Name</span><input class="tm-input" name="title" value="{{ values.title }}" maxlength="120" required placeholder="Main St and 5th Ave" autocomplete="off"></label>
         <label class="tm-field"><span>Count date <small class="tm-muted">(optional)</small></span><input class="tm-input" type="date" name="study_date" value="{{ values.study_date }}" style="max-width:12rem"></label>
+        {% if leg_count == 4 %}
         <h3 class="tm-h3">Name the four legs</h3>
         <p class="tm-help">Legs go counter-clockwise. The drawing puts leg 1 on the right, leg 2 on top, leg 3 on the left and leg 4 at the bottom. Turns are worked out from this order, so keep it.</p>
         <div class="tm-compass">
           {% for i, side in ((0,'e'),(1,'n'),(2,'w'),(3,'s')) %}<label class="tm-field tm-compass-{{ side }}"><span>Leg {{ i + 1 }}</span><input class="tm-input" name="leg_name_{{ i }}" value="{{ values.legs[i] }}" maxlength="40" autocomplete="off"></label>{% endfor %}
         </div>
+        {% else %}
+        <h3 class="tm-h3">Name the three legs</h3>
+        <p class="tm-help">Legs go counter-clockwise. The drawing puts leg 1 on the right, leg 2 on the left and leg 3 at the bottom, the side road. The same order is used for the rows and columns below, so keep it.</p>
+        <div class="tm-compass">
+          {% for i, side in ((0,'e'),(1,'w'),(2,'s')) %}<label class="tm-field tm-compass-{{ side }}"><span>Leg {{ i + 1 }}</span><input class="tm-input" name="leg_name_{{ i }}" value="{{ values.legs[i] }}" maxlength="40" autocomplete="off"></label>{% endfor %}
+        </div>
+        {% endif %}
       </section>
 
       <section class="tm-section">
         <h2 class="tm-h2">How likely is each turn?</h2>
+        {% if matrix_classes %}
+        <p class="tm-help">Rate every movement from a leg (row) to a leg (column): 0 means it is not allowed, 1 low, 2 medium, 3 high. Inside a leg a higher rating never carries fewer vehicles than a lower one. The diagonal is the U-turn.{% if kind == 'riro' %} Movements tied to a U-turn total must be rated above 0.{% endif %}</p>
+        <div class="tm-scroll"><table class="tm-data">
+          <thead><tr><th scope="col">From &darr; / to &rarr;</th>{% for j in range(leg_count) %}<th scope="col" class="tm-legname" data-i="{{ j }}">{{ values.legs[j] }}</th>{% endfor %}</tr></thead>
+          <tbody>{% for i in range(leg_count) %}<tr><th scope="row" class="tm-legname" data-i="{{ i }}">{{ values.legs[i] }}</th>
+            {% for j in range(leg_count) %}<td><select class="tm-select" style="width:3.75rem" name="class_{{ i }}_{{ j }}" aria-label="Rating from leg {{ i + 1 }} to leg {{ j + 1 }}">{% for c in range(4) %}<option value="{{ c }}" {{ 'selected' if values.classes[i][j]|string==c|string }}>{{ c }}</option>{% endfor %}</select></td>{% endfor %}</tr>{% endfor %}
+          </tbody></table></div>
+        {% else %}
         <p class="tm-help">The estimate starts from how likely drivers are to make each turn. Use a preset, or set every turn yourself.</p>
         <fieldset class="tm-seg" style="border:1px solid var(--tm-line)"><legend class="tm-sr-only">Turn likelihood</legend>
           {% for name in presets %}<label class="tm-seg-item"><input class="tm-sr-only" type="radio" name="preset" value="{{ name }}" {{ 'checked' if values.preset==name }}><span>{{ {'typical': 'Typical', 'no_u_turns': 'No U-turns'}.get(name, name|replace('_',' ')|capitalize) }}</span></label>{% endfor %}
@@ -60,13 +89,14 @@
               {% for kind in turn_types %}<td><select class="tm-select" style="width:4.5rem" name="class_{{ i }}_{{ kind }}" aria-label="{{ turn_labels[kind] }} from leg {{ i + 1 }}">{% for c in range(4) %}<option value="{{ c }}" {{ 'selected' if values.classes[i][kind]|string==c|string }}>{{ c }}</option>{% endfor %}</select></td>{% endfor %}</tr>{% endfor %}
             </tbody></table></div>
         </div>
+        {% endif %}
       </section>
 
       <section class="tm-section">
         <h2 class="tm-h2">Counts</h2>
         <p class="tm-help">One block per period, such as AM, midday and PM. Press Enter to move down a column.</p>
         <div id="tmPeriods">{% for p in values.periods %}{{ period_block(loop.index0, p) }}{% endfor %}</div>
-        <template id="tmPeriodTemplate">{{ period_block('__K__', {'label':'','inflows':['','','',''],'outflows':['','','','']}) }}</template>
+        <template id="tmPeriodTemplate">{{ period_block('__K__', blank_period) }}</template>
         <button type="button" class="tm-btn tm-btn-quiet" id="tmAdd">Add period</button>
       </section>
 

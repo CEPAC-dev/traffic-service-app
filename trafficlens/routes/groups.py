@@ -25,14 +25,24 @@ def _map_links(children, option, include_c):
             continue
         seen.add(number)
         label = str(number)
-        if option and number <= group_tm_svc.LINK_COUNT:
-            leg = group_tm_svc.LEG_NAMES[(number - 1) // 2]
+        if option and number <= len(option["roles"]):
+            leg = option["legs"][(number - 1) // 2]
             label = f"{number} · {leg} {'entry' if option['roles'][number - 1] == 'in' else 'exit'}"
         item = {"no": number, "label": label, "path": child["path"], "coords": child["coords"]}
         if include_c and child.get("point_c"):
             item["point_c"] = child["point_c"]
         links.append(item)
     return links
+
+
+def _tm_legs(option):
+    """The leg names of the order's turning movements (East, North, West, South or East, West, South)."""
+    return option["legs"] if option else group_tm_svc.LEG_NAMES
+
+
+def _tm_applicable(option):
+    """Per leg, the turn types that exist there (a T has no right turn from its first leg, and so on)."""
+    return tm_calc.applicable_turns(len(_tm_legs(option)))
 
 
 def _volume_children(children):
@@ -148,7 +158,7 @@ def client_group(gid):
     option = group_tm_svc.get(gid)
     return render_template("groups/group.html", g=row, children=children, card=request_groups_svc._group_card(row), admin_view=False,
                            ready=request_groups_svc._group_ready_to_send(children),
-                           tm=group_tm_svc.client_view(option), tm_leg_names=group_tm_svc.LEG_NAMES,
+                           tm=group_tm_svc.client_view(option), tm_leg_names=_tm_legs(option), tm_applicable=_tm_applicable(option),
                            turn_types=tm_calc.TURN_TYPES, turn_labels=tm_calc.TURN_LABELS,
                            map_links=_map_links(children, option, False))
 
@@ -175,7 +185,8 @@ def admin_group(gid):
     return render_template("groups/group.html", g=row, children=children, card=request_groups_svc._group_card(row), admin_view=True,
                            ready=request_groups_svc._group_ready_to_send(children), matrix=matrix, period_order=period_order, shared=shared,
                            tm=option, tm_overview=group_tm_svc.legs_overview(option, children) if option else None,
-                           tm_leg_names=group_tm_svc.LEG_NAMES, turn_types=tm_calc.TURN_TYPES, turn_labels=tm_calc.TURN_LABELS,
+                           tm_leg_names=_tm_legs(option), tm_applicable=_tm_applicable(option),
+                           turn_types=tm_calc.TURN_TYPES, turn_labels=tm_calc.TURN_LABELS,
                            map_links=_map_links(children, option, True),
                            reuse_marks=reuse_svc.reuse_marks([c["id"] for c in children]),
                            volume_children=_volume_children(children) if "volumes" in request_groups_svc._group_card(row)["services"] else None)
@@ -353,13 +364,13 @@ def export_group_excel(gid):
     if tm_option and tm_option["result"] and (admin_view or tm_option["status"] == group_tm_svc.COMPLETED):
         sheet = workbook.create_sheet("Turning Movement")
         sheet.append(["From leg"] + [tm_calc.TURN_LABELS[k] for k in tm_calc.TURN_TYPES] + ["Total"])
-        for leg, movement in zip(group_tm_svc.LEG_NAMES, tm_option["result"]["movements"]):
+        for leg, movement in zip(tm_option["legs"], tm_option["result"]["movements"]):
             values = [movement[k] for k in tm_calc.TURN_TYPES]
             sheet.append([leg] + values + [sum(values)])
         sheet.append([])
         sheet.append(["Ratings (0 not allowed, 1 Low, 2 Medium, 3 High)"])
         sheet.append(["From leg"] + [tm_calc.TURN_LABELS[k] for k in tm_calc.TURN_TYPES])
-        for leg, ratings in zip(group_tm_svc.LEG_NAMES, tm_option["turn_classes"]):
+        for leg, ratings in zip(tm_option["legs"], tm_option["turn_classes"]):
             sheet.append([leg] + [ratings[k] for k in tm_calc.TURN_TYPES])
         exports_svc._style_excel_sheet(sheet)
     output = io.BytesIO()

@@ -11,7 +11,7 @@ from trafficlens.config import DATA_INTERVALS, DEFAULT_DATA_INTERVAL, MAX_GROUP_
 from trafficlens.db import db
 from trafficlens.runtime import flask_app
 from trafficlens.security.decorators import login_required
-from trafficlens.services import catalog as catalog_svc, common as common_svc, exports as exports_svc, network_links as network_links_svc, notifications as notifications_svc, request_groups as request_groups_svc, volumes as volumes_svc
+from trafficlens.services import catalog as catalog_svc, common as common_svc, exports as exports_svc, network_links as network_links_svc, group_turning_movement as group_tm_svc, notifications as notifications_svc, request_groups as request_groups_svc, volumes as volumes_svc
 
 bp = Blueprint("client", __name__)
 
@@ -109,6 +109,7 @@ def study():
         selected_service=selected_service if not (repeat_request or repeat_group) else "",
         period_labels=period_labels,
         max_links=MAX_GROUP_LINKS,
+        tm_layouts=group_tm_svc.layouts(),
         data_intervals=DATA_INTERVALS,
         default_data_interval=DEFAULT_DATA_INTERVAL,
     )

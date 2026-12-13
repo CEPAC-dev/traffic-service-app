@@ -89,9 +89,9 @@
 
     <section class="step" id="stepTurning" hidden>
       <div class="step-head"><span class="step-mark"><span>5</span></span><h2>Turning movements</h2></div>
-      <label class="svc-tile"><input type="checkbox" id="tmEnable"><span class="svc-text"><b>Turning movements of the intersection</b><small>Available because this order has 8 links. How many vehicles turn left, go through, turn right or make a U-turn from each leg, built from the Traffic volumes of the entries and exits.</small></span><span class="svc-tags"><em>Uses Traffic volumes</em></span></label>
+      <label class="svc-tile"><input type="checkbox" id="tmEnable"><span class="svc-text"><b>Turning movements of the intersection</b><small id="tmTileText">Available because this order has 8 links. How many vehicles turn left, go through, turn right or make a U-turn from each leg, built from the Traffic volumes of the entries and exits.</small></span><span class="svc-tags"><em>Uses Traffic volumes</em></span></label>
       <div id="tmOptions" hidden>
-        <p class="step-help">Legs are always East, North, West, South, in the order you added the links: Links 1 and 2 are East, 3 and 4 North, 5 and 6 West, 7 and 8 South. By default the first link of each pair is an entry and the second an exit; change a pair if it is the other way round.</p>
+        <p class="step-help" id="tmLegHelp">Legs are always East, North, West, South, in the order you added the links: Links 1 and 2 are East, 3 and 4 North, 5 and 6 West, 7 and 8 South. By default the first link of each pair is an entry and the second an exit; change a pair if it is the other way round.</p>
         <div class="tw"><table><thead><tr><th>Leg</th><th>First link of the pair</th><th>Second link of the pair</th></tr></thead><tbody id="tmRoles"></tbody></table></div>
         <p class="step-help">Rate every turn from 0 to 3. A 0 means the turn is not allowed. A higher rating always gets clearly more vehicles.</p>
         <div class="tw"><table class="tm-grid"><thead><tr><th>From leg</th><th>U-turn</th><th>Left</th><th>Through</th><th>Right</th></tr></thead><tbody id="tmRatings"></tbody></table></div>
@@ -253,20 +253,39 @@
     linkSection.hidden = !links.length;
   }
 
-  // ---- turning movements (only for an order of exactly 8 links)
-  const TM_LEGS = ['East', 'North', 'West', 'South'], TM_TURNS = [['u_turn', 'U-turn'], ['left', 'Left'], ['through', 'Through'], ['right', 'Right']];
+  // ---- turning movements (only for an order of exactly 8 links, a four-leg intersection, or 6 links, a three-leg one)
+  const TM_LAYOUTS = {{ tm_layouts|tojson }};   // per link count: the legs and the turn types that exist on each leg
+  const TM_TURNS = [['u_turn', 'U-turn'], ['left', 'Left'], ['through', 'Through'], ['right', 'Right']];
   const TM_DEFAULT = { u_turn: 1, left: 2, through: 3, right: 2 }, TM_LABEL = ['0 Not allowed', '1 Low', '2 Medium', '3 High'];
   const tmEnable = document.getElementById('tmEnable'), tmOptions = document.getElementById('tmOptions'), stepTurning = document.getElementById('stepTurning');
   const tmRoles = document.getElementById('tmRoles'), tmRatings = document.getElementById('tmRatings');
-  tmRoles.innerHTML = TM_LEGS.map((name, leg) => `<tr><th scope="row">${name}</th><td>Link ${2 * leg + 1}: <select data-tm-leg="${leg}" aria-label="${name}: role of link ${2 * leg + 1}"><option value="in">Entry</option><option value="out">Exit</option></select></td><td>Link ${2 * leg + 2}: <b data-tm-other="${leg}">Exit</b></td></tr>`).join('');
-  tmRatings.innerHTML = TM_LEGS.map((name, leg) => `<tr data-tm-row="${leg}"><th scope="row">${name}</th>${TM_TURNS.map(([kind, label]) => `<td><select data-tm-kind="${kind}" aria-label="${name} ${label}">${TM_LABEL.map((text, v) => `<option value="${v}" ${TM_DEFAULT[kind] === v ? 'selected' : ''}>${text}</option>`).join('')}</select></td>`).join('')}</tr>`).join('');
-  tmRoles.querySelectorAll('select').forEach(select => select.onchange = () => { tmRoles.querySelector(`[data-tm-other="${select.dataset.tmLeg}"]`).textContent = select.value === 'in' ? 'Exit' : 'Entry'; check(); });
+  const tmTileText = document.getElementById('tmTileText'), tmLegHelp = document.getElementById('tmLegHelp');
+  let tmBuilt = 0;
+  // Builds the legs and ratings tables for this number of links (again when the order goes from 8 links to 6 or back).
+  function tmBuild(count) {
+    const layout = TM_LAYOUTS[count], legs = layout.legs;
+    tmBuilt = count;
+    tmRoles.innerHTML = legs.map((name, leg) => `<tr><th scope="row">${name}</th><td>Link ${2 * leg + 1}: <select data-tm-leg="${leg}" aria-label="${name}: role of link ${2 * leg + 1}"><option value="in">Entry</option><option value="out">Exit</option></select></td><td>Link ${2 * leg + 2}: <b data-tm-other="${leg}">Exit</b></td></tr>`).join('');
+    tmRatings.innerHTML = legs.map((name, leg) => `<tr data-tm-row="${leg}"><th scope="row">${name}</th>${TM_TURNS.map(([kind, label]) => layout.applicable[leg].includes(kind)
+      ? `<td><select data-tm-kind="${kind}" aria-label="${name} ${label}">${TM_LABEL.map((text, v) => `<option value="${v}" ${TM_DEFAULT[kind] === v ? 'selected' : ''}>${text}</option>`).join('')}</select></td>`
+      : `<td title="This turn does not exist from ${name}" style="color:var(--muted,#6b7480)">&ndash;<select data-tm-kind="${kind}" hidden><option value="0" selected>0</option></select></td>`).join('')}</tr>`).join('');
+    tmRoles.querySelectorAll('select').forEach(select => select.onchange = () => { tmRoles.querySelector(`[data-tm-other="${select.dataset.tmLeg}"]`).textContent = select.value === 'in' ? 'Exit' : 'Entry'; check(); });
+    const pairs = 'Links ' + legs.map((name, leg) => `${2 * leg + 1} and ${2 * leg + 2} ${leg === 0 ? 'are ' : ''}${name}`).join(', ');
+    tmLegHelp.textContent = `Legs are always ${legs.join(', ')}, in the order you added the links: ${pairs}. `
+      + (count === 6 ? 'The three legs form a T: East and West are the through road and South is the side road. ' : '')
+      + 'By default the first link of each pair is an entry and the second an exit; change a pair if it is the other way round.';
+    tmTileText.textContent = `Available because this order has ${count} links. How many vehicles turn left, go through, turn right or make a U-turn from each leg of the ${count === 6 ? 'three-leg' : 'four-leg'} intersection, built from the Traffic volumes of the entries and exits.`;
+  }
   tmEnable.onchange = () => { renderLinks(); check(); };
-  const tmAvailable = () => mode === 'multi_link' && links.length === 8;
+  const tmAvailable = () => {
+    const available = mode === 'multi_link' && Boolean(TM_LAYOUTS[links.length]);
+    if (available && tmBuilt !== links.length) tmBuild(links.length);
+    return available;
+  };
   const tmOn = () => tmAvailable() && tmEnable.checked;
-  const tmRolesList = () => TM_LEGS.flatMap((name, leg) => { const first = tmRoles.querySelector(`[data-tm-leg="${leg}"]`).value; return [first, first === 'in' ? 'out' : 'in']; });
+  const tmRolesList = () => TM_LAYOUTS[tmBuilt].legs.flatMap((name, leg) => { const first = tmRoles.querySelector(`[data-tm-leg="${leg}"]`).value; return [first, first === 'in' ? 'out' : 'in']; });
   const tmRatingList = () => [...tmRatings.querySelectorAll('tr')].map(row => Object.fromEntries([...row.querySelectorAll('select')].map(select => [select.dataset.tmKind, Number(select.value)])));
-  function tmLinkLabel(index) { const roles = tmRolesList(); return `${TM_LEGS[Math.floor(index / 2)]} ${roles[index] === 'in' ? 'entry' : 'exit'}`; }
+  function tmLinkLabel(index) { const roles = tmRolesList(); return `${TM_LAYOUTS[tmBuilt].legs[Math.floor(index / 2)]} ${roles[index] === 'in' ? 'entry' : 'exit'}`; }
   function updateTurning() {
     stepTurning.hidden = !tmAvailable();
     if (!tmAvailable()) tmEnable.checked = false;

@@ -11,18 +11,21 @@
 <div class="tm tm-report" id="tmReport">
   <div class="tm-report-bar">
     <a class="tm-link" href="{{ url_for('turning.view', study_id=study.id) }}">Back to the study</a>
-    <button type="button" class="tm-btn" onclick="window.print()">Print or save as PDF</button>
+    <span class="tm-report-actions">
+      <a class="tm-btn" href="{{ url_for('turning.export_pdf', study_id=study.id) }}">Download PDF</a>
+      <button type="button" class="tm-btn tm-btn-quiet" onclick="window.print()">Print</button>
+    </span>
   </div>
   <header class="tm-report-head">
     <h1 class="tm-title">{{ study.title }}</h1>
-    <p class="tm-sub">Turning-movement study</p>
+    <p class="tm-sub">Turning-movement study, {{ kinds[study.kind].label|lower }}</p>
     <dl class="tm-meta">
       <div><dt>Study</dt><dd>TM-{{ study.id }}</dd></div>
       {% if study.study_date %}<div><dt>Count date</dt><dd>{{ study.study_date }}</dd></div>{% endif %}
       {% if is_admin %}<div><dt>Client</dt><dd>{{ study.owner_name }}</dd></div>{% endif %}
       <div><dt>Report date</dt><dd>{{ report_date }}</dd></div>
     </dl>
-    <p class="tm-help">Legs run counter-clockwise: {% for i in range(4) %}leg {{ i + 1 }} is {{ study.legs[i] }}{{ ', ' if not loop.last }}{% endfor %}. Rates are the share of the vehicles entering each leg.</p>
+    <p class="tm-help">Legs run counter-clockwise: {% for i in range(study.legs|length) %}leg {{ i + 1 }} is {{ study.legs[i] }}{{ ', ' if not loop.last }}{% endfor %}. Rates are the share of the vehicles entering each leg.</p>
   </header>
   {% for p in study.periods %}{% if p.result %}
   <section class="tm-report-period">
@@ -32,7 +35,7 @@
         <div class="tm-stage-box"><svg class="tm-svg" data-period-svg="{{ loop.index0 }}" viewBox="0 0 400 400" role="img" aria-label="Turning movements, {{ p.label }}"></svg></div>
         <ul class="tm-legend">{% for kind in turn_types %}<li class="tm-k tm-k-{{ kind }}">{{ turn_labels[kind] }}</li>{% endfor %}</ul>
       </div>
-      <div>{{ period_tables(p, study.legs, turn_types, turn_labels) }}</div>
+      <div>{{ period_tables(p, study.legs, turn_types, turn_labels, kind=study.kind) }}</div>
     </div>
   </section>
   {% endif %}{% endfor %}

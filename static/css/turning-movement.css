@@ -234,3 +234,5 @@
   .tm-report *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .tm-data th,.tm-data td{padding:.3rem .5rem}
 }
+.tm-uturns{margin-top:1rem}
+.tm-report-actions{display:flex;gap:.5rem;align-items:center}

@@ -11,13 +11,15 @@
     <h1 class="tm-title">{{ study.title }}</h1>
     <dl class="tm-meta">
       <div><dt>Study</dt><dd>TM-{{ study.id }}</dd></div>
+      <div><dt>Kind</dt><dd>{{ kinds[study.kind].label }}</dd></div>
       <div><dt>Status</dt><dd><span class="tm-status" data-s="{{ study.status }}">{{ study.status }}</span></dd></div>
       {% if study.study_date %}<div><dt>Count date</dt><dd>{{ study.study_date }}</dd></div>{% endif %}
       {% if is_admin %}<div><dt>Client</dt><dd>{{ study.owner_name }}, {{ study.owner_email }}</dd></div>{% endif %}
     </dl>
   </div>
   <div class="tm-head-actions">
-    {% if has_results %}<a class="tm-btn tm-btn-quiet" href="{{ url_for('turning.export_xlsx', study_id=study.id) }}">Download Excel</a>
+    {% if has_results %}<a class="tm-btn tm-btn-quiet" href="{{ url_for('turning.export_pdf', study_id=study.id) }}">Download PDF</a>
+    <a class="tm-btn tm-btn-quiet" href="{{ url_for('turning.export_xlsx', study_id=study.id) }}">Download Excel</a>
     <a class="tm-btn tm-btn-quiet" href="{{ url_for('turning.report', study_id=study.id) }}" target="_blank" rel="noopener">Open report</a>{% endif %}
     {% if can_edit %}<a class="tm-btn tm-btn-quiet" href="{{ url_for('turning.edit', study_id=study.id) }}">Edit counts</a>{% endif %}
   </div></header>
@@ -71,7 +73,7 @@
         {% for p in study.periods %}
         <section data-period="{{ loop.index0 }}" aria-label="{{ p.label }}">
           <h2 class="tm-h2" style="margin-top:1rem">{{ p.label }}</h2>
-          {{ period_tables(p, legs, turn_types, turn_labels, show_checks=is_admin) }}
+          {{ period_tables(p, legs, turn_types, turn_labels, show_checks=is_admin, kind=study.kind) }}
         </section>
         {% endfor %}
       </div>

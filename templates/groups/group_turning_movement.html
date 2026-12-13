@@ -2,13 +2,13 @@
 {% set RATING_LABELS = {0: 'Not allowed', 1: 'Low', 2: 'Medium', 3: 'High'} %}
 {% macro ratings_table(classes) %}
 <div class="tw tm-scroll"><table class="tm-grid tm-ratings"><thead><tr><th scope="col">From leg</th>{% for kind in turn_types %}<th scope="col">{{ turn_labels[kind] }}</th>{% endfor %}</tr></thead><tbody>
-{% for leg in tm_leg_names %}{% set row = classes[loop.index0] %}<tr><th scope="row">{{ leg }}</th>{% for kind in turn_types %}<td><span class="tm-rate tm-rate-{{ row[kind] }}">{{ row[kind] }} {{ RATING_LABELS[row[kind]] }}</span></td>{% endfor %}</tr>{% endfor %}
+{% for leg in tm_leg_names %}{% set row = classes[loop.index0] %}{% set exist = tm_applicable[loop.index0] %}<tr><th scope="row">{{ leg }}</th>{% for kind in turn_types %}<td>{% if kind in exist %}<span class="tm-rate tm-rate-{{ row[kind] }}">{{ row[kind] }} {{ RATING_LABELS[row[kind]] }}</span>{% else %}<span class="hint" title="This turn does not exist from {{ leg }}">&ndash;</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
 </tbody></table></div>
 {% endmacro %}
 {% macro movements_table(result) %}
 <div class="tw tm-scroll"><table class="tm-grid"><thead><tr><th scope="col">From leg</th>{% for kind in turn_types %}<th scope="col">{{ turn_labels[kind] }}</th>{% endfor %}<th scope="col">Total</th></tr></thead><tbody>
-{% for leg in tm_leg_names %}{% set m = result.movements[loop.index0] %}{% set tot = m.values()|sum %}<tr><th scope="row">{{ leg }}</th>
-{% for kind in turn_types %}{% set v = m[kind] %}<td class="tm-cell{{ ' is-zero' if not v }}" style="--p:{{ (v / tot * 100)|round(1) if tot else 0 }}%"><span>{{ "{:,}".format(v) }}</span></td>{% endfor %}
+{% for leg in tm_leg_names %}{% set m = result.movements[loop.index0] %}{% set tot = m.values()|sum %}{% set exist = tm_applicable[loop.index0] %}<tr><th scope="row">{{ leg }}</th>
+{% for kind in turn_types %}{% set v = m[kind] %}{% if kind in exist %}<td class="tm-cell{{ ' is-zero' if not v }}" style="--p:{{ (v / tot * 100)|round(1) if tot else 0 }}%"><span>{{ "{:,}".format(v) }}</span></td>{% else %}<td class="tm-cell is-zero" title="This turn does not exist from {{ leg }}"><span>&ndash;</span></td>{% endif %}{% endfor %}
 <td class="tm-sum">{{ "{:,}".format(tot) }}</td></tr>{% endfor %}
 </tbody></table></div>
 {% endmacro %}
@@ -16,7 +16,7 @@
 {% if admin_view %}
 <section class="card" id="groupTurning" style="margin:0 0 14px">
   <div class="svc-h"><h3>Turning Movement</h3><span class="b {{ tm.status }}">{{ tm.status }}</span></div>
-  <p class="hint">Built from the Traffic volumes of the 8 links, summed over the hours of the period. Links 1 and 2 are East, 3 and 4 North, 5 and 6 West, 7 and 8 South.</p>
+  <p class="hint">Built from the Traffic volumes of the {{ tm_leg_names|length * 2 }} links, summed over the hours of the period. {% for leg in tm_leg_names %}{{ 'Links ' if loop.first }}{{ 2 * loop.index0 + 1 }} and {{ 2 * loop.index0 + 2 }}{{ ' are' if loop.first }} {{ leg }}{{ ', ' if not loop.last }}{% endfor %}.{% if tm_leg_names|length == 3 %} The three legs form a T: {{ tm_leg_names[0] }} and {{ tm_leg_names[1] }} are the through road and {{ tm_leg_names[2] }} is the side road.{% endif %}</p>
   <div class="tw"><table><thead><tr><th>Leg</th><th>Entry link</th><th>Entry volume</th><th>Exit link</th><th>Exit volume</th></tr></thead><tbody>
   {% for leg in tm_overview.legs %}<tr><th scope="row">{{ leg.name }}</th>
     {% for part in (leg.entry, leg.exit) %}
@@ -30,8 +30,8 @@
   <h4 style="margin:18px 0 6px">Ratings</h4>
   <p class="hint">0 = not allowed, 1 = Low, 2 = Medium, 3 = High. A higher rating always carries clearly more vehicles. You can change them before calculating.</p>
   <div class="tw tm-scroll"><table class="tm-grid tm-ratings" id="tmRatingsForm"><thead><tr><th scope="col">From leg</th>{% for kind in turn_types %}<th scope="col">{{ turn_labels[kind] }}</th>{% endfor %}</tr></thead><tbody>
-  {% for leg in tm_leg_names %}{% set row = tm.turn_classes[loop.index0] %}<tr data-leg="{{ loop.index0 }}"><th scope="row">{{ leg }}</th>
-    {% for kind in turn_types %}<td><select data-kind="{{ kind }}" aria-label="{{ leg }} {{ turn_labels[kind] }}" {{ 'disabled' if tm.status == 'Completed' }}>{% for v in (0,1,2,3) %}<option value="{{ v }}" {{ 'selected' if row[kind] == v }}>{{ v }} {{ RATING_LABELS[v] }}</option>{% endfor %}</select></td>{% endfor %}</tr>{% endfor %}
+  {% for leg in tm_leg_names %}{% set row = tm.turn_classes[loop.index0] %}{% set exist = tm_applicable[loop.index0] %}<tr data-leg="{{ loop.index0 }}"><th scope="row">{{ leg }}</th>
+    {% for kind in turn_types %}{% if kind in exist %}<td><select data-kind="{{ kind }}" aria-label="{{ leg }} {{ turn_labels[kind] }}" {{ 'disabled' if tm.status == 'Completed' }}>{% for v in (0,1,2,3) %}<option value="{{ v }}" {{ 'selected' if row[kind] == v }}>{{ v }} {{ RATING_LABELS[v] }}</option>{% endfor %}</select></td>{% else %}<td title="This turn does not exist from {{ leg }}">&ndash;<select data-kind="{{ kind }}" hidden><option value="0" selected>0</option></select></td>{% endif %}{% endfor %}</tr>{% endfor %}
   </tbody></table></div>
   <div class="row-actions" style="margin-top:12px">
     <button class="btn" id="tmCalculate" type="button" {{ '' if tm_overview.ready and tm.status != 'Completed' else 'disabled' }}>{{ 'Recalculate' if tm.result else 'Calculate turning movements' }}</button>
@@ -56,7 +56,7 @@
     <h4 style="margin:6px 0">Turning movements (vehicles)</h4>
     {{ movements_table(tm.result) }}
   {% else %}
-    <p class="hint">Your turning movements are being prepared from the traffic volumes of your 8 links. They appear here once they are approved.</p>
+    <p class="hint">Your turning movements are being prepared from the traffic volumes of your {{ tm_leg_names|length * 2 }} links. They appear here once they are approved.</p>
   {% endif %}
   <h4 style="margin:18px 0 6px">Ratings</h4>
   {{ ratings_table(tm.turn_classes) }}

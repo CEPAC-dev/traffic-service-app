@@ -1,11 +1,46 @@
 {# The three tables of one period: counts, turning movements, turning rates. Shared by the result page and the report. #}
-{% macro period_tables(p, legs, turn_types, turn_labels, show_checks=False) %}
+{#- From leg x to leg table of whole vehicles, with a total per leg. Used where turn types do not apply (three legs). -#}
+{% macro od_tables(p, legs) %}
+  {% set n = legs|length %}
+  <h3 class="tm-h3">Turning movements, in vehicles (from leg to leg)</h3>
+  <div class="tm-scroll"><table class="tm-data">
+    <thead><tr><th scope="col">From leg &darr; / to leg &rarr;</th>{% for j in range(n) %}<th scope="col">{{ legs[j] }}</th>{% endfor %}<th scope="col">Total</th></tr></thead>
+    <tbody>{% for i in range(n) %}{% set row = p.result.rounded[i] %}<tr><th scope="row">{{ legs[i] }}</th>{% for j in range(n) %}<td>{{ "{:,}".format(row[j]) }}</td>{% endfor %}<td class="tm-total">{{ "{:,}".format(row|sum) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <h3 class="tm-h3">Turning rates, as a share of each leg&rsquo;s entering vehicles</h3>
+  <div class="tm-scroll"><table class="tm-data">
+    <thead><tr><th scope="col">From leg &darr; / to leg &rarr;</th>{% for j in range(n) %}<th scope="col">{{ legs[j] }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for i in range(n) %}{% set row = p.result.rounded[i] %}{% set tot = row|sum %}<tr><th scope="row">{{ legs[i] }}</th>{% for j in range(n) %}<td>{% if tot %}{{ '%.1f'|format(row[j] * 100 / tot) }}%{% else %}&ndash;{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+{% endmacro %}
+
+{#- RIRO only: the U-turn totals that were given and how firmly the counts pin each movement. -#}
+{% macro riro_extras(p, legs) %}
+  {% if p.result.cell_std %}
+  <h3 class="tm-h3">U-turn totals used</h3>
+  <div class="tm-scroll"><table class="tm-data">
+    <thead><tr>{% for i in range(4) %}<th scope="col">U-turn {{ i + 1 }}</th>{% endfor %}</tr></thead>
+    <tbody><tr>{% for v in p.result.u_turns %}<td>{{ "{:,}".format(v) }}</td>{% endfor %}</tr></tbody>
+  </table></div>
+  <h3 class="tm-h3">How firmly the counts pin each movement (standard deviation, in vehicles)</h3>
+  <div class="tm-scroll"><table class="tm-data">
+    <thead><tr><th scope="col">From leg &darr; / to leg &rarr;</th>{% for j in range(4) %}<th scope="col">{{ legs[j] }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for i in range(4) %}<tr><th scope="row">{{ legs[i] }}</th>{% for j in range(4) %}<td>{{ '%.1f'|format(p.result.cell_std[i][j]) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="tm-help" style="margin-top:.5rem">Many counts fit the totals and ratings. The turning movements are the average of {{ p.result.samples_used }} of them; a large number here means the data leave that movement loosely determined.</p>
+  {% endif %}
+{% endmacro %}
+
+{% macro period_tables(p, legs, turn_types, turn_labels, show_checks=False, kind='four_leg') %}
   {% if show_checks and p.result and p.result.warnings %}{% for w in p.result.warnings %}<div class="tm-warn"><b>Check:</b> {{ w }}</div>{% endfor %}{% endif %}
   <div class="tm-scroll"><table class="tm-data">
     <thead><tr><th scope="col">Leg</th><th scope="col"><span class="tm-k tm-k-in">Entering</span></th><th scope="col"><span class="tm-k tm-k-out">Leaving</span></th></tr></thead>
-    <tbody>{% for i in range(4) %}<tr><th scope="row">{{ legs[i] }}</th><td>{{ "{:,}".format(p.inflows[i]) }}</td><td>{{ "{:,}".format(p.outflows[i]) }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for i in range(legs|length) %}<tr><th scope="row">{{ legs[i] }}</th><td>{{ "{:,}".format(p.inflows[i]) }}</td><td>{{ "{:,}".format(p.outflows[i]) }}</td></tr>{% endfor %}</tbody>
   </table></div>
-  {% if p.result %}
+  {% if p.result and kind == 'three_leg' %}
+  {{ od_tables(p, legs) }}
+  {% if p.result.balanced_by_scaling %}<p class="tm-help" style="margin-top:.5rem">Entering and leaving totals differed, so the leaving counts were scaled to match before estimating.</p>{% endif %}
+  {% elif p.result %}
   <h3 class="tm-h3">Turning movements, in vehicles</h3>
   <div class="tm-scroll"><table class="tm-data">
     <thead><tr><th scope="col">From leg</th>{% for kind in turn_types %}<th scope="col"><span class="tm-k tm-k-{{ kind }}">{{ turn_labels[kind] }}</span></th>{% endfor %}<th scope="col">Total</th></tr></thead>
@@ -18,6 +53,7 @@
       {% for kind in turn_types %}<td>{% if tot %}{{ '%.1f'|format(m[kind] * 100 / tot) }}%{% else %}&ndash;{% endif %}</td>{% endfor %}
       <td class="tm-rate-cell">{% if tot %}<span class="tm-rate" role="img" aria-label="{% for kind in turn_types %}{{ turn_labels[kind] }} {{ '%.0f'|format(m[kind] * 100 / tot) }}%{{ ', ' if not loop.last }}{% endfor %}">{% for kind in turn_types %}{% if m[kind] %}<i class="tm-r-{{ kind }}" style="flex-grow:{{ m[kind] }}"></i>{% endif %}{% endfor %}</span>{% endif %}</td></tr>{% endfor %}</tbody>
   </table></div>
+  {% if kind == 'riro' %}{{ riro_extras(p, legs) }}{% endif %}
   {% if p.result.balanced_by_scaling %}<p class="tm-help" style="margin-top:.5rem">Entering and leaving totals differed, so the leaving counts were scaled to match before estimating.</p>{% endif %}
   {% endif %}
 {% endmacro %}

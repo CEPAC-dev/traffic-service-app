@@ -111,6 +111,83 @@ def _period_sheet(wb, name, study, p):
     return ws
 
 
+def _riro_block(ws, p, legs, first_row):
+    """RIRO: the U-turn totals that were used and the spread of every movement, below the usual tables."""
+    result = p["result"]
+    if not result.get("cell_std"):
+        return
+    ws.cell(row=first_row, column=1, value="U-turn totals used").font = Font(bold=True)
+    _head(ws, first_row + 1, [f"U-turn {i + 1}" for i in range(4)])
+    for i, v in enumerate(result["u_turns"]):
+        ws.cell(row=first_row + 2, column=1 + i, value=v).number_format = THOUSANDS
+    top = first_row + 4
+    ws.cell(row=top, column=1, value="Standard deviation of each movement (from leg rows, to leg columns)").font = Font(bold=True)
+    _head(ws, top + 1, ["From leg"] + list(legs))
+    for i in range(4):
+        ws.cell(row=top + 2 + i, column=1, value=legs[i])
+        for j in range(4):
+            ws.cell(row=top + 2 + i, column=2 + j, value=round(result["cell_std"][i][j], 2)).number_format = "0.0"
+    ws.cell(row=top + 7, column=1, value=f"The movements are the average of {result.get('samples_used', 0)} feasible estimates.").font = Font(italic=True, color="666666")
+
+
+def _matrix_period_sheet(wb, name, study, p):
+    """Any number of legs without turn types (three-leg): counts, from x to vehicles, and rates."""
+    ws = wb.create_sheet(name)
+    ws.sheet_properties.tabColor = "0B7A75"
+    legs, n = study["legs"], len(study["legs"])
+    ws["A1"] = f"{study['title']}, {p['label']}"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A3"] = "Entering and leaving"; ws["A3"].font = Font(bold=True)
+    _head(ws, 4, ["Leg", "Entering", "Leaving"])
+    for i in range(n):
+        ws.cell(row=5 + i, column=1, value=legs[i])
+        ws.cell(row=5 + i, column=2, value=p["inflows"][i]).number_format = THOUSANDS
+        ws.cell(row=5 + i, column=3, value=p["outflows"][i]).number_format = THOUSANDS
+    total = 5 + n
+    ws.cell(row=total, column=1, value="Total")
+    for col in "BC":
+        ws[f"{col}{total}"] = f"=SUM({col}5:{col}{total - 1})"; ws[f"{col}{total}"].number_format = THOUSANDS
+    for col in "ABC":
+        ws[f"{col}{total}"].font, ws[f"{col}{total}"].border = Font(bold=True), TOTAL_BORDER
+
+    top = total + 2
+    ws.cell(row=top, column=1, value="Turning movements, in vehicles (from leg rows, to leg columns)").font = Font(bold=True)
+    _head(ws, top + 1, ["From leg"] + list(legs) + ["Total"])
+    for i in range(n):
+        r = top + 2 + i
+        ws.cell(row=r, column=1, value=legs[i])
+        for j in range(n):
+            ws.cell(row=r, column=2 + j, value=p["result"]["rounded"][i][j]).number_format = THOUSANDS
+        last = get_column_letter(1 + n)
+        ws.cell(row=r, column=2 + n, value=f"=SUM(B{r}:{last}{r})").number_format = THOUSANDS
+    sums = top + 2 + n
+    ws.cell(row=sums, column=1, value="Total")
+    for c in range(2, 3 + n):
+        col = get_column_letter(c)
+        ws[f"{col}{sums}"] = f"=SUM({col}{top + 2}:{col}{sums - 1})"; ws[f"{col}{sums}"].number_format = THOUSANDS
+    for c in range(1, 3 + n):
+        cell = ws.cell(row=sums, column=c)
+        cell.font, cell.border = Font(bold=True), TOTAL_BORDER
+
+    rates = sums + 2
+    ws.cell(row=rates, column=1, value="Turning rates, as a share of each leg's entering vehicles").font = Font(bold=True)
+    _head(ws, rates + 1, ["From leg"] + list(legs))
+    for i in range(n):
+        r, m = rates + 2 + i, top + 2 + i
+        total_col = get_column_letter(2 + n)
+        ws.cell(row=r, column=1, value=legs[i])
+        for j in range(n):
+            col = get_column_letter(2 + j)
+            ws.cell(row=r, column=2 + j, value=f'=IF(${total_col}{m}=0,"",{col}{m}/${total_col}{m})').number_format = PERCENT
+    if p["result"].get("balanced_by_scaling"):
+        ws.cell(row=rates + n + 3, column=1,
+                value="Entering and leaving totals differed, so the leaving counts were scaled to match before estimating.").font = Font(italic=True, color="666666")
+    _widths(ws, [26] + [12] * (n + 1))
+    ws.freeze_panes = "A3"
+    _fit_to_page(ws, landscape=True)
+    return ws
+
+
 def build_workbook(study, exported_at, include_internal=False):
     """study: the study as the person may see it (admin: full; client: after client_view, results released)."""
     periods = [p for p in study["periods"] if p.get("result")]
@@ -132,16 +209,17 @@ def build_workbook(study, exported_at, include_internal=False):
         summary.cell(row=3 + i, column=2, value=v)
     r = 4 + len(rows)
     summary.cell(row=r, column=1, value="Legs, counter-clockwise").font = Font(bold=True)
-    for i in range(4):
-        summary.cell(row=r + 1 + i, column=1, value=f"Leg {i + 1}, {SIDE[i]}")
+    n = len(study["legs"])
+    for i in range(n):
+        summary.cell(row=r + 1 + i, column=1, value=f"Leg {i + 1}, {SIDE[i]}" if n == 4 else f"Leg {i + 1}")
         summary.cell(row=r + 1 + i, column=2, value=study["legs"][i])
-    r += 6
+    r += n + 2
     _head(summary, r, ["Period", "Total entering", "Total leaving"])
     for i, (p, name) in enumerate(zip(periods, names)):
         summary.cell(row=r + 1 + i, column=1, value=p["label"])
         for col in (2, 3):
             letter = "BC"[col - 2]
-            summary.cell(row=r + 1 + i, column=col, value=f"='{name}'!{letter}9").number_format = THOUSANDS
+            summary.cell(row=r + 1 + i, column=col, value=f"='{name}'!{letter}{5 + n}").number_format = THOUSANDS
     _widths(summary, [28, 34, 16])
     _fit_to_page(summary, landscape=False)
 
@@ -150,14 +228,15 @@ def build_workbook(study, exported_at, include_internal=False):
     _head(flat, 1, ["Period", "From leg", "To leg", "Turn", "Vehicles", "Share of leg's entering"])
     row = 2
     for p in periods:
-        for f in range(4):
-            for t in range(4):
-                kind = STEP_KIND[(t - f) % 4]
+        for f in range(n):
+            for t in range(n):
+                kind = STEP_KIND[(t - f) % 4] if n == 4 else None
                 flat.cell(row=row, column=1, value=p["label"])
                 flat.cell(row=row, column=2, value=study["legs"][f])
                 flat.cell(row=row, column=3, value=study["legs"][t])
-                flat.cell(row=row, column=4, value=LABEL[kind])
-                flat.cell(row=row, column=5, value=p["result"]["movements"][f][kind]).number_format = THOUSANDS
+                flat.cell(row=row, column=4, value=LABEL[kind] if kind else ("U-turn" if f == t else ""))
+                flat.cell(row=row, column=5, value=(p["result"]["movements"][f][kind] if kind
+                                                    else p["result"]["rounded"][f][t])).number_format = THOUSANDS
                 tot = f"SUMIFS($E:$E,$A:$A,A{row},$B:$B,B{row})"
                 flat.cell(row=row, column=6, value=f'=IF({tot}=0,"",E{row}/{tot})').number_format = PERCENT
                 row += 1
@@ -166,6 +245,11 @@ def build_workbook(study, exported_at, include_internal=False):
     _fit_to_page(flat, landscape=False)
 
     for p, name in zip(periods, names):
-        _period_sheet(wb, name, study, p)
+        if n == 4:
+            ws = _period_sheet(wb, name, study, p)
+            if study.get("kind") == "riro":
+                _riro_block(ws, p, study["legs"], 28)
+        else:
+            _matrix_period_sheet(wb, name, study, p)
     buf = io.BytesIO(); wb.save(buf)
     return buf.getvalue()

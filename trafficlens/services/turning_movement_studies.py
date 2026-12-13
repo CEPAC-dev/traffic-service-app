@@ -1,7 +1,9 @@
 """Turning-movement studies: saving, reviewing and releasing them.
 
-A study is one four-leg intersection with one or more periods (for example AM / MD / PM).
-Each period holds what enters and leaves every leg. The estimate is computed whenever the
+A study is one intersection with one or more periods (for example AM / MD / PM). There are three
+kinds (see KINDS): a four-leg intersection rated per turn type, a three-leg intersection and a
+RIRO intersection, both rated per from-leg/to-leg movement. A RIRO period also holds four U-turn
+totals. Each period holds what enters and leaves every leg. The estimate is computed whenever the
 inputs are saved and is stored next to them, but the client only sees it after an admin
 approves the study.
 
@@ -20,10 +22,24 @@ from trafficlens.db import db
 from trafficlens.services import audit as audit_svc
 from trafficlens.services import common as common_svc
 from trafficlens.services import turning_movement as tm
+from trafficlens.services import turning_movement_riro as riro
 
 LEG_COUNT = 4
 DEFAULT_LEGS = tm.FOUR_LEG_NAMES
+THREE_LEG_NAMES = ("Leg 1", "Leg 2", "Leg 3")
+KIND_FOUR_LEG, KIND_THREE_LEG, KIND_RIRO = "four_leg", "three_leg", "riro"
+DEFAULT_KIND = KIND_FOUR_LEG
+# classes: "turn" = one rating per turn type of each leg (four legs only); "matrix" = one rating per
+# from-leg/to-leg movement.
+KINDS = {
+    KIND_FOUR_LEG: {"label": "Four-leg intersection", "short": "4-leg", "legs": 4, "classes": "turn"},
+    KIND_THREE_LEG: {"label": "Three-leg intersection", "short": "3-leg", "legs": 3, "classes": "matrix"},
+    KIND_RIRO: {"label": "RIRO intersection", "short": "RIRO", "legs": 4, "classes": "matrix"},
+}
 MAX_PERIODS = 24
+# What a client may see of a computed period (never the warnings).
+CLIENT_RESULT_KEYS = ("matrix", "rounded", "movements", "inflows", "outflows", "legs", "balanced_by_scaling", "method",
+                      "u_turns", "cell_std", "samples_used")
 MAX_TITLE = 120
 MAX_NAME = 40
 METHOD = "ordered"         # the estimation method that produced stored results (older studies say "legacy")
@@ -33,6 +49,29 @@ LOCKED = ("Completed",)
 
 class StudyError(ValueError):
     """The request cannot be carried out; the message is safe to show to the user."""
+
+
+# ---------------------------------------------------------------- kinds
+
+def kind_info(kind):
+    try:
+        return KINDS[kind]
+    except (KeyError, TypeError):
+        raise StudyError("Choose a valid kind of intersection.") from None
+
+
+def default_legs(kind=DEFAULT_KIND):
+    return list(THREE_LEG_NAMES if kind_info(kind)["legs"] == 3 else DEFAULT_LEGS)
+
+
+def default_classes(kind=DEFAULT_KIND):
+    """Starting ratings: per turn type for four legs, a from x to grid for the other kinds."""
+    if kind_info(kind)["classes"] == "turn":
+        return [dict(tm.CLASS_PRESETS["typical"]) for _ in range(LEG_COUNT)]
+    if kind == KIND_RIRO:
+        return [list(row) for row in riro.DEFAULT_CLASSES]
+    n = kind_info(kind)["legs"]
+    return [[1 if i == j else 2 for j in range(n)] for i in range(n)]
 
 
 # ---------------------------------------------------------------- validation
@@ -46,19 +85,34 @@ def _text(value, what, limit, required=True):
     return text
 
 
-def _clean_legs(legs):
-    legs = list(DEFAULT_LEGS if legs is None else legs)
-    if len(legs) != LEG_COUNT:
-        raise StudyError(f"Give exactly {LEG_COUNT} leg names.")
+def _clean_legs(legs, kind=DEFAULT_KIND):
+    count = kind_info(kind)["legs"]
+    legs = default_legs(kind) if legs is None else list(legs)
+    if len(legs) != count:
+        raise StudyError(f"Give exactly {count} leg names.")
     names = [_text(name, "A leg name", MAX_NAME) for name in legs]
-    if len({name.lower() for name in names}) != LEG_COUNT:
+    if len({name.lower() for name in names}) != count:
         raise StudyError("Leg names must be different from each other.")
     return names
 
 
-def _clean_turn_classes(turn_classes):
+def _clean_matrix_classes(grid, count):
+    if not isinstance(grid, (list, tuple)) or len(grid) != count or \
+            any(not isinstance(row, (list, tuple)) or len(row) != count for row in grid):
+        raise StudyError(f"The class table must be {count} x {count}.")
+    cleaned = []
+    for row in grid:
+        if any(isinstance(v, bool) or v not in (0, 1, 2, 3) for v in row):
+            raise StudyError("Every class must be 0, 1, 2 or 3.")
+        cleaned.append([int(v) for v in row])
+    return cleaned
+
+
+def _clean_turn_classes(turn_classes, kind=DEFAULT_KIND):
     if turn_classes is None:
-        turn_classes = [dict(tm.CLASS_PRESETS["typical"]) for _ in range(LEG_COUNT)]
+        turn_classes = default_classes(kind)
+    if kind_info(kind)["classes"] == "matrix":
+        return _clean_matrix_classes(turn_classes, kind_info(kind)["legs"])
     if not isinstance(turn_classes, (list, tuple)) or len(turn_classes) != LEG_COUNT:
         raise StudyError("Give the turn classes of all four legs.")
     cleaned = []
@@ -79,12 +133,38 @@ def _normal_number(value):
     return value
 
 
-def _clean_periods(periods, legs, turn_classes):
+def _class_matrix(turn_classes, kind):
+    if kind_info(kind)["classes"] == "matrix":
+        return turn_classes
+    return tm.classes_from_turn_classes(turn_classes)
+
+
+def _estimate(kind, label, inflows, outflows, classes, legs, raw_u_turns):
+    """Run the estimator of this kind. Returns (stored result dict, U-turn totals or None)."""
+    u_turns = None
+    try:
+        if kind == KIND_RIRO:
+            if not isinstance(raw_u_turns, (list, tuple)) or len(raw_u_turns) != riro.LEGS:
+                raise StudyError(f'Period "{label}": enter the four U-turn totals.')
+            u_turns = [_normal_number(v) for v in raw_u_turns]
+            result, method = riro.estimate_riro(inflows, outflows, classes, u_turns, legs=legs), riro.METHOD_RIRO
+        else:
+            result, method = tm.estimate_turning_movements(inflows, outflows, classes, legs=legs), METHOD
+    except tm.TurningMovementError as exc:
+        raise StudyError(f'Period "{label}": {exc}') from None
+    stored = result.to_dict()
+    stored["method"] = method
+    if len(legs) == 4:
+        stored["movements"] = tm.movements_by_leg(result)
+    return stored, u_turns
+
+
+def _clean_periods(periods, legs, turn_classes, kind=DEFAULT_KIND):
     if not isinstance(periods, (list, tuple)) or not periods:
         raise StudyError("Add at least one period.")
     if len(periods) > MAX_PERIODS:
         raise StudyError(f"A study can have at most {MAX_PERIODS} periods.")
-    classes = tm.classes_from_turn_classes(turn_classes)
+    classes = _class_matrix(turn_classes, kind)
     cleaned, seen = [], set()
     for number, period in enumerate(periods, start=1):
         if not isinstance(period, dict):
@@ -98,14 +178,10 @@ def _clean_periods(periods, legs, turn_classes):
             raise StudyError(f'Period "{label}": enter the inflow and outflow of every leg.')
         inflows = [_normal_number(v) for v in raw_in]
         outflows = [_normal_number(v) for v in raw_out]
-        try:
-            result = tm.estimate_turning_movements(inflows, outflows, classes, legs=legs)
-        except tm.TurningMovementError as exc:
-            raise StudyError(f'Period "{label}": {exc}') from None
-        stored = result.to_dict()
-        stored["method"] = METHOD
-        stored["movements"] = tm.movements_by_leg(result)
-        cleaned.append({"label": label, "inflows": inflows, "outflows": outflows,
+        if len(inflows) != len(legs) or len(outflows) != len(legs):
+            raise StudyError(f'Period "{label}": enter the inflow and outflow of all {len(legs)} legs.')
+        stored, u_turns = _estimate(kind, label, inflows, outflows, classes, legs, period.get("u_turns"))
+        cleaned.append({"label": label, "inflows": inflows, "outflows": outflows, "u_turns": u_turns,
                         "source": period.get("source"), "result": stored})
     return cleaned
 
@@ -125,6 +201,7 @@ def _period_dict(row):
     return {"id": row["id"], "label": row["label"], "sort_order": row["sort_order"],
             "inflows": json.loads(row["inflows_json"]), "outflows": json.loads(row["outflows_json"]),
             "source": json.loads(row["source_json"]) if row["source_json"] else None,
+            "u_turns": json.loads(row["u_turns_json"]) if row["u_turns_json"] else None,
             "result": json.loads(row["result_json"]) if row["result_json"] else None}
 
 
@@ -148,20 +225,20 @@ def get_study(study_id):
 def client_view(study):
     """What the owner may see: inputs always; estimates and warnings only once the study is Completed."""
     released = study["status"] == "Completed"
-    view = {key: study[key] for key in ("id", "title", "study_date", "mode", "status", "legs", "turn_classes",
+    view = {key: study[key] for key in ("id", "title", "study_date", "mode", "kind", "status", "legs", "turn_classes",
                                         "created_at", "updated_at", "sent_at")}
     view["reply"] = study["reply"] if study["status"] in ("Completed", "Rejected") else None
     view["results_visible"] = released
     view["periods"] = [
-        {"label": p["label"], "inflows": p["inflows"], "outflows": p["outflows"],
-         "result": {k: p["result"][k] for k in ("matrix", "rounded", "movements", "inflows", "outflows", "legs",
-                                                "balanced_by_scaling", "method")} if released and p["result"] else None}
+        {"label": p["label"], "inflows": p["inflows"], "outflows": p["outflows"], "u_turns": p["u_turns"],
+         "result": {k: p["result"][k] for k in CLIENT_RESULT_KEYS if k in p["result"]}
+         if released and p["result"] else None}
         for p in study["periods"]]
     return view
 
 
 def list_studies(user_id=None, status=None):
-    sql = ("SELECT s.id,s.title,s.status,s.mode,s.study_date,s.created_at,s.updated_at,s.user_id,u.name AS owner_name,"
+    sql = ("SELECT s.id,s.title,s.status,s.mode,s.kind,s.study_date,s.created_at,s.updated_at,s.user_id,u.name AS owner_name,"
            "(SELECT COUNT(*) FROM turning_movement_periods p WHERE p.study_id=s.id) AS period_count "
            "FROM turning_movement_studies s JOIN users u ON u.id=s.user_id")
     clauses, args = [], []
@@ -180,29 +257,33 @@ def _write_periods(study_id, periods):
     db().execute("DELETE FROM turning_movement_periods WHERE study_id=?", (study_id,))
     for order, period in enumerate(periods):
         db().execute(
-            "INSERT INTO turning_movement_periods(study_id,label,sort_order,inflows_json,outflows_json,source_json,result_json) "
-            "VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO turning_movement_periods(study_id,label,sort_order,inflows_json,outflows_json,source_json,result_json,"
+            "u_turns_json) VALUES(?,?,?,?,?,?,?,?)",
             (study_id, period["label"], order, json.dumps(period["inflows"]), json.dumps(period["outflows"]),
-             json.dumps(period["source"]) if period["source"] else None, json.dumps(period["result"])))
+             json.dumps(period["source"]) if period["source"] else None, json.dumps(period["result"]),
+             json.dumps(period["u_turns"]) if period.get("u_turns") is not None else None))
 
 
-def create_study(user_id, title, periods, turn_classes=None, legs=None, study_date=None, mode="manual"):
+def create_study(user_id, title, periods, turn_classes=None, legs=None, study_date=None, mode="manual",
+                 kind=DEFAULT_KIND):
     """Save a new study as Pending and return its id. Nothing is saved when anything is invalid."""
     if mode != "manual":
         raise StudyError("Only manually entered studies are available for now.")
+    kind_info(kind)
     title = _text(title, "The title", MAX_TITLE)
-    legs = _clean_legs(legs)
-    turn_classes = _clean_turn_classes(turn_classes)
-    cleaned = _clean_periods(periods, legs, turn_classes)
+    legs = _clean_legs(legs, kind)
+    turn_classes = _clean_turn_classes(turn_classes, kind)
+    cleaned = _clean_periods(periods, legs, turn_classes, kind)
     study_date = _clean_date(study_date)
     now = common_svc._timestamp_now()
     try:
         cursor = db().execute(
-            "INSERT INTO turning_movement_studies(user_id,title,study_date,mode,legs_json,classes_json,status,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,'Pending',?,?)",
-            (user_id, title, study_date, mode, json.dumps(legs, ensure_ascii=False), json.dumps(turn_classes), now, now))
+            "INSERT INTO turning_movement_studies(user_id,title,study_date,mode,kind,legs_json,classes_json,status,created_at,"
+            "updated_at) VALUES(?,?,?,?,?,?,?,'Pending',?,?)",
+            (user_id, title, study_date, mode, kind, json.dumps(legs, ensure_ascii=False), json.dumps(turn_classes),
+             now, now))
         _write_periods(cursor.lastrowid, cleaned)
-        audit_svc.audit("turning_movement_created", None, study_id=cursor.lastrowid, periods=len(cleaned))
+        audit_svc.audit("turning_movement_created", None, study_id=cursor.lastrowid, periods=len(cleaned), kind=kind)
         db().commit()
     except Exception:
         db().rollback()
@@ -230,12 +311,13 @@ def update_study(study_id, actor_id, actor_is_admin, title=None, periods=None, t
     if not actor_is_admin and not (study["user_id"] == actor_id and study["status"] in EDITABLE_BY_OWNER):
         raise StudyError("This study can no longer be edited.")
     new_title = _text(title, "The title", MAX_TITLE) if title is not None else study["title"]
-    new_legs = _clean_legs(legs if legs is not None else study["legs"])
-    new_classes = _clean_turn_classes(turn_classes if turn_classes is not None else study["turn_classes"])
+    kind = study["kind"]
+    new_legs = _clean_legs(legs if legs is not None else study["legs"], kind)
+    new_classes = _clean_turn_classes(turn_classes if turn_classes is not None else study["turn_classes"], kind)
     new_periods = _clean_periods(
         periods if periods is not None else [{"label": p["label"], "inflows": p["inflows"], "outflows": p["outflows"],
-                                              "source": p["source"]} for p in study["periods"]],
-        new_legs, new_classes)
+                                              "u_turns": p["u_turns"], "source": p["source"]} for p in study["periods"]],
+        new_legs, new_classes, kind)
     new_date = _clean_date(study_date) if change_date else study["study_date"]
     if actor_is_admin:
         new_status = "Processing"            # an admin who touches it is working on it

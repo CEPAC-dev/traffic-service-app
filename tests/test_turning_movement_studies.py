@@ -53,9 +53,19 @@ class TurnTypeTests(unittest.TestCase):
         self.assertEqual([tm.turn_type(1, j) for j in range(4)], ["left", "u_turn", "right", "through"])
         self.assertEqual([tm.turn_type(3, j) for j in range(4)], ["right", "through", "left", "u_turn"])
 
-    def test_turn_types_exist_only_for_four_legs(self):
-        with self.assertRaises(tm.TurningMovementError):
-            tm.turn_type(0, 1, legs=3)
+    def test_turn_types_exist_for_three_and_four_legs_only(self):
+        for legs in (2, 5, 6):
+            with self.assertRaises(tm.TurningMovementError):
+                tm.turn_type(0, 1, legs=legs)
+
+    def test_three_legs_form_a_t_with_the_side_road_at_the_bottom(self):
+        # leg 1 right, leg 2 left, leg 3 bottom: right-to-left is straight on, the side road turns right or left
+        self.assertEqual([tm.turn_type(0, j, 3) for j in range(3)], ["u_turn", "through", "left"])
+        self.assertEqual([tm.turn_type(1, j, 3) for j in range(3)], ["through", "u_turn", "right"])
+        self.assertEqual([tm.turn_type(2, j, 3) for j in range(3)], ["right", "left", "u_turn"])
+        self.assertEqual(tm.applicable_turns(3), [("u_turn", "left", "through"), ("u_turn", "through", "right"),
+                                                   ("u_turn", "left", "right")])
+        self.assertTrue(all(len(kinds) == 4 for kinds in tm.applicable_turns(4)))
 
     def test_per_turn_classes_rebuild_the_original_class_matrix(self):
         self.assertEqual(tm.classes_from_turn_classes(HER_TURNS), [[1, 1, 3, 2], [2, 1, 2, 3], [3, 3, 1, 2], [2, 3, 3, 1]])

@@ -6,9 +6,21 @@
   var C = 200, ROAD = 34, LANE = 17, REACH = 128, LABEL_AT = 172;
   var STEP_KIND = ['u_turn', 'right', 'through', 'left'];   // by (to - from) mod 4, traffic driving on the right
   var KIND_LABEL = {u_turn: 'U-turn', left: 'Left', through: 'Through', right: 'Right'};
-  // Legs are numbered counter-clockwise: 0 = right side of the drawing, 1 = top, 2 = left, 3 = bottom.
-  var U = [[1, 0], [0, -1], [-1, 0], [0, 1]];
-  var RIGHT = U.map(function (u) { return [u[1], -u[0]]; });   // right-hand side of a vehicle driving towards the centre
+  // Legs are numbered counter-clockwise. Four legs: 0 = right side of the drawing, 1 = top, 2 = left, 3 = bottom.
+  // Three legs (a T): 0 = right, 1 = left, 2 = bottom, the side road.
+  var U4 = [[1, 0], [0, -1], [-1, 0], [0, 1]], U3 = [[1, 0], [-1, 0], [0, 1]];
+  function geometry(n) {
+    var U = n === 3 ? U3 : U4;
+    // RIGHT: the right-hand side of a vehicle driving towards the centre
+    return {n: U.length, U: U, RIGHT: U.map(function (u) { return [u[1], -u[0]]; })};
+  }
+  // Left, through, right or U-turn for a vehicle that comes in on leg f and leaves on leg t.
+  function turnKind(g, f, t) {
+    if (f === t) return 'u_turn';
+    var a = [-g.U[f][0], -g.U[f][1]], e = g.U[t];
+    if (a[0] * e[0] + a[1] * e[1] > 0.5) return 'through';
+    return a[0] * e[1] - a[1] * e[0] > 0 ? 'right' : 'left';
+  }
 
   function el(name, attrs, parent) {
     var node = document.createElementNS(NS, name);
@@ -19,8 +31,8 @@
   function num(v) { var n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : null; }
   function fmt(n) { return n == null ? '' : Math.round(n).toLocaleString('en-US'); }
   function short(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
-  function inPoint(i, r) { return [C + r * U[i][0] + LANE * RIGHT[i][0], C + r * U[i][1] + LANE * RIGHT[i][1]]; }
-  function outPoint(i, r) { return [C + r * U[i][0] - LANE * RIGHT[i][0], C + r * U[i][1] - LANE * RIGHT[i][1]]; }
+  function inPoint(g, i, r) { return [C + r * g.U[i][0] + LANE * g.RIGHT[i][0], C + r * g.U[i][1] + LANE * g.RIGHT[i][1]]; }
+  function outPoint(g, i, r) { return [C + r * g.U[i][0] - LANE * g.RIGHT[i][0], C + r * g.U[i][1] - LANE * g.RIGHT[i][1]]; }
   function pt(p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }
 
   function arrowHead(parent, tip, dir, size, cls) {
@@ -31,29 +43,33 @@
   }
 
   /* Draws the intersection.
-     d = {legs: [4 names], inflows: [4], outflows: [4], movements: null | [{u_turn,left,through,right} x4],
+     d = {legs: [3 or 4 names], inflows, outflows,
+          movements: null | [{u_turn,left,through,right} x4]   four legs, counts per turn type
+          matrix:    null | [[from leg x to leg]]               any leg count, counts per movement,
           hint: text shown when there is nothing to draw yet, animate: bool}                                   */
   function render(svg, d) {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     var legs = d.legs || ['1', '2', '3', '4'], ins = (d.inflows || []).map(num), outs = (d.outflows || []).map(num);
+    var g = geometry(legs.length), n = g.n;
+    svg.setAttribute('viewBox', n === 3 ? '0 80 400 400' : '0 0 400 400');   // a T has nothing above the through road
     el('rect', {x: 0, y: C - ROAD, width: 400, height: ROAD * 2, 'class': 'tm-road'}, svg);
-    el('rect', {x: C - ROAD, y: 0, width: ROAD * 2, height: 400, 'class': 'tm-road'}, svg);
-    for (var i = 0; i < 4; i++) {
-      var a = [C + U[i][0] * (REACH + 10), C + U[i][1] * (REACH + 10)], b = [C + U[i][0] * (ROAD + 6), C + U[i][1] * (ROAD + 6)];
+    el('rect', {x: C - ROAD, y: n === 3 ? C : 0, width: ROAD * 2, height: n === 3 ? 400 - C : 400, 'class': 'tm-road'}, svg);
+    for (var i = 0; i < n; i++) {
+      var a = [C + g.U[i][0] * (REACH + 10), C + g.U[i][1] * (REACH + 10)], b = [C + g.U[i][0] * (ROAD + 6), C + g.U[i][1] * (ROAD + 6)];
       el('path', {d: 'M' + pt(a) + 'L' + pt(b), 'class': 'tm-center'}, svg);
     }
-    var moves = d.movements, drew = false, flows = [];
+    var moves = d.matrix || d.movements, drew = false, flows = [];
     if (moves) {
-      for (var f = 0; f < 4; f++) for (var t = 0; t < 4; t++) {
-        var kind = STEP_KIND[(t - f + 4) % 4];
-        var v = num(moves[f] && moves[f][kind]);
+      for (var f = 0; f < n; f++) for (var t = 0; t < n; t++) {
+        var kind = d.matrix ? turnKind(g, f, t) : STEP_KIND[(t - f + 4) % 4];
+        var v = d.matrix ? num(moves[f] && moves[f][t]) : num(moves[f] && moves[f][kind]);
         if (v > 0) flows.push({from: f, to: t, kind: kind, v: v});
       }
       var vmax = Math.max.apply(null, flows.map(function (x) { return x.v; }).concat([1]));
       flows.sort(function (p, q) { return q.v - p.v; }).forEach(function (fl) {
-        var w = 2 + 15 * fl.v / vmax, s = inPoint(fl.from, REACH), e = outPoint(fl.to, REACH), c1, c2;
-        if (fl.from === fl.to) { c1 = inPoint(fl.from, 78); c2 = outPoint(fl.from, 78); }
-        else { c1 = inPoint(fl.from, REACH * 0.45); c2 = outPoint(fl.to, REACH * 0.45); }
+        var w = 2 + 15 * fl.v / vmax, s = inPoint(g, fl.from, REACH), e = outPoint(g, fl.to, REACH), c1, c2;
+        if (fl.from === fl.to) { c1 = inPoint(g, fl.from, 78); c2 = outPoint(g, fl.from, 78); }
+        else { c1 = inPoint(g, fl.from, REACH * 0.45); c2 = outPoint(g, fl.to, REACH * 0.45); }
         var path = el('path', {d: 'M' + pt(s) + 'C' + pt(c1) + ',' + pt(c2) + ',' + pt(e), pathLength: 1,
           'class': 'tm-flow tm-f-' + fl.kind, 'stroke-width': w.toFixed(1)}, svg);
         el('title', {}, path).textContent = legs[fl.from] + ' to ' + legs[fl.to] + ' (' + KIND_LABEL[fl.kind] + '): ' + fmt(fl.v) + ' vehicles';
@@ -63,8 +79,8 @@
     } else {
       var vals = ins.concat(outs).filter(function (x) { return x != null && x > 0; });
       var top = Math.max.apply(null, vals.concat([1]));
-      for (var k = 0; k < 4; k++) {
-        [['in', ins[k], inPoint(k, REACH), inPoint(k, ROAD + 10)], ['out', outs[k], outPoint(k, ROAD + 10), outPoint(k, REACH)]].forEach(function (bar) {
+      for (var k = 0; k < n; k++) {
+        [['in', ins[k], inPoint(g, k, REACH), inPoint(g, k, ROAD + 10)], ['out', outs[k], outPoint(g, k, ROAD + 10), outPoint(g, k, REACH)]].forEach(function (bar) {
           if (!(bar[1] > 0)) return;
           var w = 4 + 14 * bar[1] / top;
           el('path', {d: 'M' + pt(bar[2]) + 'L' + pt(bar[3]), 'class': 'tm-flow tm-f-' + bar[0], 'stroke-width': w.toFixed(1)}, svg);
@@ -73,12 +89,12 @@
         });
       }
     }
-    for (var m = 0; m < 4; m++) {
-      var x = C + U[m][0] * LABEL_AT, y = C + U[m][1] * LABEL_AT;
-      var g = el('g', {'text-anchor': 'middle'}, svg);
-      el('text', {x: x, y: y - 6, 'class': 'tm-leg-name'}, g).textContent = short(legs[m], 9);
-      el('text', {x: x, y: y + 9, 'class': 'tm-leg-num'}, g).textContent = ins[m] != null ? 'in ' + fmt(ins[m]) : '';
-      el('text', {x: x, y: y + 22, 'class': 'tm-leg-num'}, g).textContent = outs[m] != null ? 'out ' + fmt(outs[m]) : '';
+    for (var m = 0; m < n; m++) {
+      var x = C + g.U[m][0] * LABEL_AT, y = C + g.U[m][1] * LABEL_AT;
+      var grp = el('g', {'text-anchor': 'middle'}, svg);
+      el('text', {x: x, y: y - 6, 'class': 'tm-leg-name'}, grp).textContent = short(legs[m], 9);
+      el('text', {x: x, y: y + 9, 'class': 'tm-leg-num'}, grp).textContent = ins[m] != null ? 'in ' + fmt(ins[m]) : '';
+      el('text', {x: x, y: y + 22, 'class': 'tm-leg-num'}, grp).textContent = outs[m] != null ? 'out ' + fmt(outs[m]) : '';
     }
     if (!drew && d.hint) el('text', {x: C, y: C + 5, 'text-anchor': 'middle', 'class': 'tm-hint-text'}, svg).textContent = d.hint;
     svg.setAttribute('aria-label', (moves ? 'Turning movements' : 'Vehicles entering and leaving') + ' at the intersection of ' +
@@ -97,7 +113,7 @@
       sections.forEach(function (s) { s.hidden = Number(s.getAttribute('data-period')) !== k; });
       if (tabs) [].slice.call(tabs.children).forEach(function (b, i) { b.setAttribute('aria-selected', String(i === k)); });
       if (caption) caption.textContent = p.label;
-      render(svg, {legs: data.legs, inflows: p.inflows, outflows: p.outflows, movements: p.movements, label: p.label, animate: first});
+      if (svg) render(svg, {legs: data.legs, inflows: p.inflows, outflows: p.outflows, movements: p.movements, matrix: p.matrix, label: p.label, animate: first});
       first = false;
     }
     if (tabs && data.periods.length > 1) {
@@ -114,11 +130,12 @@
   function initForm(form) {
     var periods = document.getElementById('tmPeriods'), tpl = document.getElementById('tmPeriodTemplate');
     var svg = document.getElementById('tmStage'), caption = document.getElementById('tmStageLabel');
-    var active = periods.querySelector('.tm-period'), next = 0;
+    var active = periods.querySelector('.tm-period'), next = 0, legCount = Number(form.getAttribute('data-legs')) || 4;
+    var indexes = []; for (var q = 0; q < legCount; q++) indexes.push(q);
     [].forEach.call(periods.querySelectorAll('.tm-period'), function (p) { next = Math.max(next, Number(p.getAttribute('data-k')) + 1); });
 
-    function legNames() { return [0, 1, 2, 3].map(function (i) { var f = form.elements['leg_name_' + i]; return (f && f.value.trim()) || String(i + 1); }); }
-    function values(p, prefix) { var k = p.getAttribute('data-k'); return [0, 1, 2, 3].map(function (i) { return form.elements[prefix + '_' + k + '_' + i].value; }); }
+    function legNames() { return indexes.map(function (i) { var f = form.elements['leg_name_' + i]; return (f && f.value.trim()) || String(i + 1); }); }
+    function values(p, prefix) { var k = p.getAttribute('data-k'); return indexes.map(function (i) { return form.elements[prefix + '_' + k + '_' + i].value; }); }
     function sum(list) { var t = 0, any = false; list.forEach(function (v) { var n = num(v); if (n != null) { t += n; any = true; } }); return any ? t : null; }
     function refresh() {
       var names = legNames();
@@ -132,7 +149,7 @@
       if (!active) return;
       var label = form.elements['period_label_' + active.getAttribute('data-k')].value.trim();
       if (caption) caption.textContent = label || 'This period';
-      render(svg, {legs: names, inflows: values(active, 'in'), outflows: values(active, 'out'), movements: null,
+      if (svg) render(svg, {legs: names, inflows: values(active, 'in'), outflows: values(active, 'out'), movements: null,
         label: label, hint: 'Enter the counts to see them here'});
     }
     form.addEventListener('input', refresh);
@@ -163,7 +180,7 @@
       gone.remove(); refresh();
     });
     var custom = document.getElementById('tmClasses');
-    [].forEach.call(form.querySelectorAll('input[name=preset]'), function (r) {
+    if (custom) [].forEach.call(form.querySelectorAll('input[name=preset]'), function (r) {
       r.addEventListener('change', function () { custom.classList.toggle('on', form.elements.preset.value === 'custom'); });
     });
     refresh();
@@ -174,7 +191,7 @@
     var data = JSON.parse(dataNode.textContent);
     [].forEach.call(document.querySelectorAll('[data-period-svg]'), function (svg) {
       var p = data.periods[Number(svg.getAttribute('data-period-svg'))];
-      render(svg, {legs: data.legs, inflows: p.inflows, outflows: p.outflows, movements: p.movements, label: p.label});
+      render(svg, {legs: data.legs, inflows: p.inflows, outflows: p.outflows, movements: p.movements, matrix: p.matrix, label: p.label});
     });
   }
 
