@@ -115,6 +115,21 @@ CREATE TABLE IF NOT EXISTS volume_freeflow_attempts(
 );
 CREATE INDEX IF NOT EXISTS idx_volume_freeflow_attempts_request
   ON volume_freeflow_attempts(request_id,submitted_at);
+CREATE TABLE IF NOT EXISTS link_properties(
+  id INTEGER PRIMARY KEY,
+  a_lat REAL NOT NULL, a_lng REAL NOT NULL, b_lat REAL NOT NULL, b_lng REAL NOT NULL,
+  lanes INTEGER, lanes_request_id INTEGER, lanes_updated_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_link_properties_a ON link_properties(a_lat,a_lng);
+CREATE TABLE IF NOT EXISTS link_freeflow(
+  id INTEGER PRIMARY KEY,
+  a_lat REAL NOT NULL, a_lng REAL NOT NULL, b_lat REAL NOT NULL, b_lng REAL NOT NULL,
+  window_key TEXT NOT NULL, freeflow_speed REAL NOT NULL, context_json TEXT,
+  source_request_id INTEGER, source_job_id TEXT, override INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_link_freeflow_a ON link_freeflow(a_lat,a_lng,window_key);
 CREATE TABLE IF NOT EXISTS request_groups(
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT,
   created TEXT NOT NULL, study_date TEXT NOT NULL, services TEXT NOT NULL,

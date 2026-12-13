@@ -5,7 +5,7 @@ from flask import Blueprint, abort, jsonify, render_template, request
 from trafficlens.config import SHARED_FLOW_SERVICES, STATUSES
 from trafficlens.db import db
 from trafficlens.security.decorators import admin_required
-from trafficlens.services import audit as audit_svc, catalog as catalog_svc, network_links as network_links_svc, notifications as notifications_svc, request_groups as request_groups_svc
+from trafficlens.services import audit as audit_svc, catalog as catalog_svc, link_store as link_store_svc, network_links as network_links_svc, notifications as notifications_svc, request_groups as request_groups_svc
 
 bp = Blueprint("admin_requests", __name__)
 
@@ -15,6 +15,7 @@ bp = Blueprint("admin_requests", __name__)
 def admin_request(rid):
     r = db().execute("SELECT r.*, u.name AS client, u.email AS email FROM requests r JOIN users u ON u.id=r.user_id WHERE r.id=?", (rid,)).fetchone()
     if not r: abort(404)
+    link_store_svc.apply_stored(rid)
     volumes_row = db().execute(
         "SELECT * FROM volumes_workflows WHERE request_id=?", (rid,)
     ).fetchone()
@@ -22,6 +23,13 @@ def admin_request(rid):
     if (volumes_workflow and volumes_workflow.get("lanes") is None
             and volumes_workflow.get("suggested_lanes") is None and volumes_workflow["status"] != "sent"):
         volumes_workflow["suggested_lanes"] = network_links_svc._backfill_suggested_lanes(rid, r["path"]) or 0
+    if volumes_workflow and volumes_workflow.get("lanes") is None and volumes_workflow.get("suggested_lanes") == 0:
+        link_store_svc.apply_lanes(rid)  # the road network has no count: another part of the same road may
+        fresh = db().execute("SELECT lanes,suggested_lanes FROM volumes_workflows WHERE request_id=?", (rid,)).fetchone()
+        volumes_workflow["lanes"], volumes_workflow["suggested_lanes"] = fresh["lanes"], fresh["suggested_lanes"]
+    if volumes_workflow:
+        volumes_workflow["link_freeflow_hint"] = link_store_svc.freeflow_hint(rid)
+        volumes_workflow["link_lanes_hint"] = link_store_svc.lanes_hint(rid)
     if volumes_workflow and volumes_workflow.get("result_json"):
         volumes_workflow["result"] = json.loads(volumes_workflow["result_json"])
     if volumes_workflow and volumes_workflow.get("freeflow_result_json"):

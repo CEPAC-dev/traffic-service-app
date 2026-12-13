@@ -9,7 +9,7 @@ from pathlib import Path
 from trafficlens.config import MAX_VOLUME_LANES, SERVICES
 from trafficlens.db import db
 from trafficlens.security.decorators import admin_required, login_required
-from trafficlens.services import result_reuse as reuse_svc
+from trafficlens.services import link_store as link_store_svc, result_reuse as reuse_svc
 from trafficlens.services import audit as audit_svc, catalog as catalog_svc, common as common_svc, directions as directions_svc, maintenance as maintenance_svc, notifications as notifications_svc, volumes as volumes_svc
 
 bp = Blueprint("volumes", __name__)
@@ -31,6 +31,13 @@ def prepare_volumes_freeflow_preview(rid):
         return jsonify(error="The Traffic volumes workflow is not available."), 404
     if workflow["freeflow_accepted"]:
         return jsonify(error="A free-flow speed has already been accepted for this request."), 409
+    if link_store_svc.apply_freeflow(rid):
+        return jsonify(error="A free-flow speed is already stored for this link and was applied to this request. "
+                             "Close this window and reload the page."), 409
+    other_job = link_store_svc.active_freeflow_job(rid)
+    if other_job:
+        return jsonify(error=f"The free-flow speed for this link is already being calculated in REQ-{other_job[0]}. "
+                             "It will be applied to this request automatically when it finishes."), 409
     previous_configuration = None
     if workflow["freeflow_job_id"]:
         active_job = db().execute(
@@ -100,6 +107,7 @@ def save_volumes_lanes(rid):
         db().execute("UPDATE requests SET data=? WHERE id=?", (json.dumps(request_data, ensure_ascii=False), rid))
     audit_svc.audit("volumes_lanes_saved", rid, lanes=lanes)
     db().commit()
+    link_store_svc.save_lanes(rid, lanes)
     volumes_svc._start_volume_calculation(rid)
     return jsonify(ok=True)
 
@@ -112,6 +120,10 @@ def volumes_workflow_status(rid):
     ).fetchone()
     if not workflow:
         return jsonify(error="This request does not include Traffic volumes."), 404
+    link_store_svc.apply_stored(rid)
+    workflow = db().execute(
+        "SELECT * FROM volumes_workflows WHERE request_id=?", (rid,)
+    ).fetchone()
     actual_hours_complete = volumes_svc._sync_volume_actual_speeds(rid)
     validation = json.loads(workflow["freeflow_validation_json"] or "{}")
     if (
@@ -166,10 +178,25 @@ def volumes_workflow_status(rid):
             "freeflow_validation": json.loads(workflow["freeflow_validation_json"] or "null"),
             "freeflow_result": json.loads(workflow["freeflow_result_json"] or "null"),
             "freeflow_attempts": attempts,
+            "link_freeflow_hint": link_store_svc.freeflow_hint(rid),
+            "link_lanes_hint": link_store_svc.lanes_hint(rid),
             "error": workflow["error"],
             "result": result,
         }
     )
+
+
+@bp.post("/api/requests/<int:rid>/volumes/freeflow/recalculate")
+@admin_required
+def recalculate_volume_freeflow(rid):
+    """Throw away the stored free-flow speed of this link and start over for this request."""
+    error = link_store_svc.recalculate_freeflow(rid)
+    if error:
+        db().rollback()
+        return jsonify(error=error), 409
+    audit_svc.audit("volumes_freeflow_recalculate", rid)
+    db().commit()
+    return jsonify(ok=True)
 
 
 @bp.post("/api/requests/<int:rid>/volumes/freeflow/accept")
@@ -263,6 +290,8 @@ def accept_volume_freeflow(rid):
     )
     audit_svc.audit("volumes_freeflow_accepted", rid, freeflow_speed=workflow["freeflow_speed"], used_anyway=use_anyway)
     db().commit()
+    if use_anyway:
+        link_store_svc.save_freeflow(rid, source_result, override=True)
     started = volumes_svc._start_volume_calculation(rid)
     return jsonify(
         ok=True,

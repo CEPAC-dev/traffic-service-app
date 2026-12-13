@@ -11,7 +11,7 @@ from trafficlens.config import ABANDON_MESSAGE, SERVICES
 from trafficlens.db import db
 from trafficlens.runtime import flask_app
 from trafficlens.security.decorators import admin_required
-from trafficlens.services import common as common_svc, directions as directions_svc, exports as exports_svc, holiday_calendar as holiday_calendar_svc, outscraper_jobs as outscraper_jobs_svc
+from trafficlens.services import common as common_svc, directions as directions_svc, exports as exports_svc, holiday_calendar as holiday_calendar_svc, link_store as link_store_svc, outscraper_jobs as outscraper_jobs_svc
 
 bp = Blueprint("outscraper_admin", __name__)
 
@@ -118,6 +118,11 @@ def outscraper_preview():
                 "submitting", "running", "unknown",
             }:
                 return jsonify(error="A free-flow speed request is already in progress."), 409
+        if holiday_context.get("volume_input"):
+            duplicate = link_store_svc.freeflow_block_reason(
+                holiday_context["source_request_id"], holiday_context, apply=True)
+            if duplicate:
+                return jsonify(error=duplicate), 409
     if config.get("trafficlens_request") and not outscraper.api_key_configured():
         return jsonify(error="OUTSCRAPER_API_KEY is not configured on this server."), 503
     job_id, token, now = secrets.token_hex(16), secrets.token_urlsafe(32), common_svc._timestamp_now()
@@ -252,6 +257,13 @@ def approve_outscraper_job(job_id):
     if not job:
         d.rollback()
         return jsonify(error="Request is no longer awaiting approval; duplicate submission was prevented."), 409
+    approve_context = config.get("trafficlens_context") or {}
+    if approve_context.get("service") == "freeflow_speed" and approve_context.get("volume_input"):
+        # Another admin may have sent the same link between the preview and this approval: never pay twice.
+        duplicate = link_store_svc.freeflow_block_reason(approve_context["source_request_id"], approve_context)
+        if duplicate:
+            d.rollback()
+            return jsonify(error=duplicate), 409
     proposed_hash = outscraper.configuration_fingerprint(config)
     if not secrets.compare_digest(job["config_hash"], proposed_hash) or not secrets.compare_digest(job["approval_token_hash"], common_svc._token_hash(token)):
         d.rollback()

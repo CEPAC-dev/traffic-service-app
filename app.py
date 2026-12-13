@@ -28,6 +28,7 @@ from trafficlens.study_notifications import ensure_study_notifications
 from trafficlens.services import (
     catalog as catalog_svc,
     common as common_svc,
+    link_store as link_store_svc,
     maintenance as maintenance_svc,
     notifications as notifications_svc,
     outscraper_jobs as outscraper_jobs_svc,
@@ -104,6 +105,7 @@ def init():
     ):
         if column not in {row[1] for row in c.execute(f"PRAGMA table_info({table})")}:
             c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    link_store_svc.backfill(c)   # once: lanes and valid free-flow speeds the requests already hold
     interrupted = [row[0] for row in c.execute("SELECT request_id FROM volumes_workflows WHERE status='running'")]
     if interrupted:
         stamp = common_svc._timestamp_now()

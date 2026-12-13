@@ -7,6 +7,7 @@ from trafficlens.config import MAX_VOLUME_PER_LANE
 from trafficlens.db import db
 from trafficlens.runtime import flask_app
 from trafficlens.services import common as common_svc
+from trafficlens.services import link_store
 from trafficlens.services import notifications as notifications_svc
 from trafficlens.services.volume_queue import volume_calculation_queue
 
@@ -201,6 +202,9 @@ def _evaluate_volume_freeflow(request_id):
         (status, validation_error, common_svc._timestamp_now(), request_id),
     )
     db().commit()
+    if validation["is_valid"]:
+        # Remember it for the link right now, whether or not this request is finished.
+        link_store.save_freeflow(request_id, source_result)
     return validation["is_valid"]
 
 

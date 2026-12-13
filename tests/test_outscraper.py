@@ -895,13 +895,16 @@ class OutscraperWorkflowTests(unittest.TestCase):
 
     def insert_volume_request(self, status="Processing", services=None):
         services = services or ["volumes"]
+        # Every request gets a road of its own: requests on the same link now share lanes and free-flow speed.
+        type(self)._road_offset = getattr(type(self), "_road_offset", 0) + 0.001
+        coords = json.dumps([[30.138239, 31.395698], [round(30.137423 + type(self)._road_offset, 6), 31.393946]])
         with traffic.app.app_context():
             cursor = traffic.db().execute(
                 "INSERT INTO requests(user_id,created,d1,d2,services,area,bbox,coords,status,type,hours,path,road_km,start_time,end_time,point_c,point_c_distance_km,data) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (self.client_id, "2025-12-18", "2025-12-18", "2025-12-18", json.dumps(services),
-                 "Volume workflow test", "[30.1,31.3,30.2,31.4]", "[[30.138239,31.395698],[30.137423,31.393946]]",
-                 status, "link", "[7,8]", "[[30.138239,31.395698],[30.137423,31.393946]]",
+                 "Volume workflow test", "[30.1,31.3,30.2,31.4]", coords,
+                 status, "link", "[7,8]", coords,
                  0.19, "07:00:00", "09:00:00", "[30.129997,31.383281]", 1.7, "{}"),
             )
             request_id = cursor.lastrowid
@@ -1309,6 +1312,9 @@ class OutscraperWorkflowTests(unittest.TestCase):
         self.assertIsNone(ignored)
 
     def test_older_requests_get_a_lane_suggestion_once_when_the_admin_opens_them(self):
+        with traffic.app.app_context():  # lane counts other tests saved for roads with this start point are not under test
+            traffic.db().execute("DELETE FROM link_properties")
+            traffic.db().commit()
         usable = self.insert_volume_request(services=["volumes"])
         unusable = self.insert_volume_request(services=["volumes"])
         broken = self.insert_volume_request(services=["volumes"])

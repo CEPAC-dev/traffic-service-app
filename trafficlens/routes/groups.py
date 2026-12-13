@@ -11,7 +11,7 @@ from trafficlens.runtime import flask_app
 from trafficlens.security.decorators import admin_required, login_required
 from trafficlens.services import catalog as catalog_svc, common as common_svc, exports as exports_svc, network_links as network_links_svc, notifications as notifications_svc, request_groups as request_groups_svc, volumes as volumes_svc
 from trafficlens.services import group_turning_movement as group_tm_svc, turning_movement as tm_calc
-from trafficlens.services import result_reuse as reuse_svc
+from trafficlens.services import link_store as link_store_svc, result_reuse as reuse_svc
 
 bp = Blueprint("groups", __name__)
 
@@ -47,8 +47,10 @@ def _tm_applicable(option):
 
 def _volume_children(children):
     """What the Traffic volumes table needs about every request of the order."""
-    suggested = {row["request_id"]: row["suggested_lanes"] for row in db().execute(
-        "SELECT request_id, suggested_lanes FROM volumes_workflows WHERE request_id IN (%s)" % ",".join("?" * len(children)),
+    for child in children:
+        link_store_svc.apply_stored(child["id"])
+    suggested = {row["request_id"]: row["lanes"] or row["suggested_lanes"] for row in db().execute(
+        "SELECT request_id, lanes, suggested_lanes FROM volumes_workflows WHERE request_id IN (%s)" % ",".join("?" * len(children)),
         [child["id"] for child in children])} if children else {}
     return [{"id": c["id"], "link_no": c["link_no"], "period": c["period_label"], "d1": c["d1"],
              "start_time": c["start_time"], "end_time": c["end_time"], "coords": c["coords"], "point_c": c["point_c"],
