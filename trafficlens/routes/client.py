@@ -180,8 +180,6 @@ def create_request():
     if junctions is None or junctions < 0 or len(path) < 2:
         return jsonify(error="The road route could not be verified for intersections. Adjust points A and B and try again."), 400
     junction_quality_ack = junctions > 0 and j.get("accept_intersection_quality_impact") is True
-    if junctions == 0 and j.get("no_junctions") is not True:
-        return jsonify(error="Confirm that the link has no intersections, entrances or exits."), 400
     if junctions > 0 and not junction_quality_ack:
         return jsonify(
             error=(

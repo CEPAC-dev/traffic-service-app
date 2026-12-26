@@ -165,6 +165,8 @@ const window={trafficLensColor:()=> '#000'};
         for client, path in ((self.admin, f"/admin/groups/{gid}"), (self.client, f"/groups/{gid}")):
             for source in inline_scripts(client.get(path).get_data(as_text=True)):
                 node_check(self, source)
+        for source in inline_scripts(self.client.get("/study").get_data(as_text=True)):
+            node_check(self, source)
 
     def test_the_batch_module_passes_its_own_tests(self):
         try:

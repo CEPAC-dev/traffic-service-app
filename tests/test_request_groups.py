@@ -88,6 +88,13 @@ class RequestGroupTests(unittest.TestCase):
                                        (response.get_json()["id"],)).fetchone()
         self.assertIsNone(row["group_id"]); self.assertEqual(row["period_label"], "AM")
 
+    def test_zero_intersections_do_not_require_confirmation(self):
+        client = self.login(self.client_id, "client", "Group client")
+        no_confirmation = dict(link())
+        no_confirmation.pop("no_junctions")
+        response = self.submit(client, mode="single", links=[no_confirmation], periods=[PERIODS[0]])
+        self.assertEqual(response.status_code, 200, response.get_json())
+
     def test_server_enforces_limits_and_mode_rules(self):
         client = self.login(self.client_id, "client", "Group client")
         self.assertEqual(self.submit(client, links=[link(i / 100) for i in range(11)]).status_code, 400)
@@ -156,10 +163,27 @@ class RequestGroupTests(unittest.TestCase):
         self.assertEqual(report.status_code, 200)
         workbook = load_workbook(BytesIO(report.data))
         self.assertEqual(workbook.sheetnames[:3], ["Order Summary", "Links and Periods", "Service Details"])
-        values = [[c for c in row] for row in workbook["Service Details"].iter_rows(min_row=2, values_only=True)]
+        client_links = workbook["Links and Periods"]
+        client_headers = next(client_links.iter_rows(values_only=True))
+        self.assertNotIn("Point C", client_headers)
+        self.assertNotIn("Status", client_headers)
+        self.assertEqual(len(client_headers), 8)
+        self.assertTrue(all(len(row) == len(client_headers) for row in client_links.iter_rows(min_row=2, values_only=True)))
+        admin_report = admin.get(f"/groups/{gid}/export.xlsx")
+        self.assertEqual(admin_report.status_code, 200)
+        admin_workbook = load_workbook(BytesIO(admin_report.data))
+        admin_links = admin_workbook["Links and Periods"]
+        admin_headers = next(admin_links.iter_rows(values_only=True))
+        self.assertIn("Point C", admin_headers)
+        self.assertIn("Status", admin_headers)
+        self.assertEqual(len(admin_headers), 10)
+        values = list(workbook["Service Details"].iter_rows(min_row=2, values_only=True))
         self.assertEqual(len(values), 3)
         self.assertEqual({row[0] for row in values}, {"Link 1", "Link 2", "Link 3"})
         self.assertEqual({row[5] for row in values}, {42.5})
+        self.assertTrue(all(row[9] in (None, "") for row in values))
+        admin_values = list(admin_workbook["Service Details"].iter_rows(min_row=2, values_only=True))
+        self.assertEqual({row[9] for row in admin_values}, {"ok"})
 
     def test_client_is_not_notified_about_each_child(self):
         client = self.login(self.client_id, "client", "Group client")

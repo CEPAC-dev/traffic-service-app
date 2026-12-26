@@ -275,15 +275,25 @@ def export_group_excel(gid):
     exports_svc._style_excel_sheet(summary)
 
     links_sheet = workbook.create_sheet("Links and Periods")
-    links_sheet.append(["Request", "Link", "Period", "Time range", "Status", "Point A", "Point B", "Point C", "Road length (km)", "Admin note"])
+    link_headers = ["Request", "Link", "Period", "Time range"]
+    if admin_view:
+        link_headers.append("Status")
+    link_headers.extend(["Point A", "Point B"])
+    if admin_view:
+        link_headers.append("Point C")
+    link_headers.extend(["Road length (km)", "Admin note"])
+    links_sheet.append(link_headers)
     for c in children:
-        show_c = admin_view or c.get("show_point_c")
-        links_sheet.append([
+        link_row = [
             f"REQ-{c['id']}", f"Link {c['link_no']}", exports_svc._excel_safe_text(c.get("period_label") or ""),
-            exports_svc._excel_safe_text(c["time_range_label"]), c["status"],
-            ", ".join(map(str, c["coords"][0])), ", ".join(map(str, c["coords"][-1])),
-            ", ".join(map(str, c["point_c"])) if (c.get("point_c") and show_c) else "", c.get("road_km"),
-            exports_svc._excel_safe_text(c.get("reply") or "")])
+            exports_svc._excel_safe_text(c["time_range_label"])]
+        if admin_view:
+            link_row.append(c["status"])
+        link_row.extend([", ".join(map(str, c["coords"][0])), ", ".join(map(str, c["coords"][-1]))])
+        if admin_view:
+            link_row.append(", ".join(map(str, c["point_c"])) if c.get("point_c") else "")
+        link_row.extend([c.get("road_km"), exports_svc._excel_safe_text(c.get("reply") or "")])
+        links_sheet.append(link_row)
     exports_svc._style_excel_sheet(links_sheet)
 
     details = workbook.create_sheet("Service Details")
@@ -309,7 +319,8 @@ def export_group_excel(gid):
                     tol = exports_svc._excel_safe_text(tol)
                 details.append([f"Link {c['link_no']}", exports_svc._excel_safe_text(c.get("period_label") or ""), exports_svc._excel_safe_text(c["time_range_label"]),
                                 exports_svc._excel_safe_text(SERVICES.get(service, service)), hour_label, value, tol,
-                                exports_svc._excel_safe_text(unit), exports_svc._excel_safe_text(source), exports_svc._excel_safe_text(saved.get("note") or "")])
+                                exports_svc._excel_safe_text(unit), exports_svc._excel_safe_text(source),
+                                exports_svc._excel_safe_text(saved.get("note") or "") if admin_view else ""])
     exports_svc._style_excel_sheet(details)
 
     if admin_view:

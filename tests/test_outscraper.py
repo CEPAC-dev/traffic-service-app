@@ -2940,6 +2940,15 @@ class OutscraperWorkflowTests(unittest.TestCase):
             "path": [[29.3, 47.9], [29.4, 48.0]], "road_km": 1.2,
             "no_junctions": False, "point_c": [29.41, 48.01], "point_c_distance_km": 1.6,
         }
+        no_junction_confirmation = dict(request_data)
+        no_junction_confirmation.pop("no_junctions")
+        with self.subTest(reason="no confirmation needed when no junctions are detected"):
+            with mock.patch.object(network_links_svc, "apply_network", return_value=None):
+                accepted = self.client.post(
+                    "/api/requests",
+                    json={**no_junction_confirmation, "junctions": 0},
+                )
+            self.assertEqual(accepted.status_code, 200, accepted.get_json())
         with self.subTest(reason="junction"):
             response = self.client.post("/api/requests", json={**request_data, "junctions": 1})
             self.assertEqual(response.status_code, 400)
@@ -2972,6 +2981,11 @@ class OutscraperWorkflowTests(unittest.TestCase):
     def test_study_page_explains_intersection_quality_acknowledgment(self):
         response = self.client.get("/study")
         self.assertEqual(response.status_code, 200)
+        self.assertIn(b'class="wb-panel wizard"', response.data)
+        self.assertIn(b'class="wiz-nav"', response.data)
+        self.assertIn(b"field.step = 60", response.data)
+        self.assertIn(b"DEFAULT_PERIOD_START = '07:00'", response.data)
+        self.assertNotIn(b"I confirm this link has no intersections, entrances or exits.", response.data)
         self.assertIn(b"acceptJunctionQuality", response.data)
         self.assertIn(b"may affect the quality of the results", response.data)
         self.assertIn(b"I agree to submit this link despite the detected intersections", response.data)

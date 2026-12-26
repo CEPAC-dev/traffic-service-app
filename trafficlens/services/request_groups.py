@@ -133,8 +133,6 @@ def _clean_group_link(raw, services, number):
     if junctions is None or junctions < 0 or len(path) < 2:
         return None, f"{name}: the road route could not be verified for intersections."
     ack = junctions > 0 and raw.get("accept_intersection_quality_impact") is True
-    if junctions == 0 and raw.get("no_junctions") is not True:
-        return None, f"{name}: confirm that the link has no intersections, entrances or exits."
     if junctions > 0 and not ack:
         return None, f"{name}: confirm that you accept the possible intersection quality impact."
     point_c = point_c_distance_km = None
