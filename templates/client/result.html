@@ -18,7 +18,7 @@
   <div class="kpis" id="kp"></div><div id="ins"></div>
 </section>
 <section class="result-details">
-  <div class="section-heading"><div><span class="eyebrow">FULL REPORT</span><h2>Service details</h2><p>Hourly values, source information and notes for each requested service.</p></div></div>
+  <div class="section-heading"><div><span class="eyebrow">FULL REPORT</span><h2>Service details</h2><p>Values for each hour, or for each interval when you chose a shorter data interval, with source information and notes for each requested service.</p></div></div>
   <div id="secs"></div>
 </section>
 <div class="result-export"><a class="btn" href="{{url_for('client.export_result_excel',rid=r.id)}}">Download Excel report</a>{% if r.data and r.data.get('volumes') and r.data.volumes.get('rows') %} <a class="btn alt" href="{{url_for('volumes.download_volumes_workbook',rid=r.id)}}">Download Volumes workbook</a>{% endif %}</div>
@@ -31,7 +31,13 @@ R.coords.forEach((p,i)=>L.marker(p).addTo(map).bindTooltip(i?'B':'A',{permanent:
 if(R.point_c){L.marker(R.point_c,{icon:L.divIcon({className:'point-c-marker',html:'C',iconSize:[28,28],iconAnchor:[14,14]})}).addTo(map).bindTooltip('C · calculated',{permanent:true,direction:'top'});map.fitBounds(L.latLngBounds([...R.path,R.point_c]),{padding:[40,40]})}
 const rowsOf=s=>(D[s]||{}).rows||[],avg=a=>a.reduce((x,y)=>x+Number(y.value),0)/a.length;
 const kps=[],charts=[];
-R.services.forEach(s=>{const F=FORMS[s],d=D[s]||{},rows=rowsOf(s),has=rows.length||((d.note||'').trim()&&d.source!=='outscraper'),hourly=F.kind==='hourly';
+const rowLabel=r=>r.label||`${pad(r.hour)}:00 to ${pad(r.hour+1)}:00`;
+// One table of a service's rows: every interval when the study was split into intervals, otherwise every hour.
+// The hourly summary of a split study keeps the hourly unit; an interval of Traffic volumes is vehicles in that interval.
+function resultTable(s,F,d,list,split,summary){
+ const perInterval=split&&s==='volumes',unit=perInterval?`veh per ${d.interval_minutes} min`:F.unit;
+ return `<div class="tw" style="margin-top:10px"><table><thead><tr><th>${split?'Interval':'Hour'}</th><th>${s==='volumes'?'Estimated volume':esc(F.label)}${unit?` (${esc(unit)})`:''}</th>${s==='volumes'?'<th>RMSE tolerance</th>':''}</tr></thead><tbody>${list.map(r=>`<tr><td>${esc(rowLabel(r))}</td><td>${r.missing||r.value==null?'<i class="missing-data">Missing data</i>':esc(r.value)}</td>${s==='volumes'?`<td>${esc(r.tolerance??'—')}</td>`:''}</tr>`).join('')}</tbody></table></div>`}
+R.services.forEach(s=>{const F=FORMS[s],d=D[s]||{},rows=rowsOf(s),split=(d.interval_rows||[]).length>0,shown=split?d.interval_rows:rows,has=rows.length||((d.note||'').trim()&&d.source!=='outscraper'),hourly=F.kind==='hourly';
  const numeric=rows.length>0&&rows.every(r=>Number.isFinite(Number(r.value)));
  let main='';
  if(rows.length&&numeric){const v=hourly?avg(rows):Number(rows[0].value),t=+v.toFixed(s==='volumes'?0:2);
@@ -48,16 +54,16 @@ R.services.forEach(s=>{const F=FORMS[s],d=D[s]||{},rows=rowsOf(s),has=rows.lengt
  sec.innerHTML=`<div class="svc-h"><h3 style="font-size:17px">${SVI[s].icon} ${esc(SV[s])}</h3><span class="b ${has?'Completed':'Pending'}">${has?(d.source==='network'?'From road network':d.source==='outscraper'?'From Directions API':'Provided'):(R.status==='Processing'?'In preparation':'Not provided yet')}</span></div>
  <p class="hint">${esc(SVI[s].desc)}</p>${has?'':'<p class="hint">This service is being prepared.</p>'}${main}
  ${referenceInfo}${apiJobLink}
- ${hourly&&rows.length?`${numeric?`<canvas id="ch_${s}" height="90"></canvas>`:''}<div class="tw" style="margin-top:10px"><table><thead><tr><th>Hour</th><th>${s==='volumes'?'Estimated volume':esc(F.label)}${F.unit?` (${esc(F.unit)})`:''}</th>${s==='volumes'?'<th>RMSE tolerance</th>':''}</tr></thead><tbody>${rows.map(r=>`<tr><td>${pad(r.hour)}:00 to ${pad(r.hour+1)}:00</td><td>${esc(r.value)}</td>${s==='volumes'?`<td>${esc(r.tolerance??'—')}</td>`:''}</tr>`).join('')}</tbody></table></div>`:''}
+ ${hourly&&rows.length?`${numeric?`<canvas id="ch_${s}" height="90"></canvas>`:''}${resultTable(s,F,d,shown,split)}${split?`<details style="margin-top:10px"><summary>Hourly summary</summary>${resultTable(s,F,d,rows,false,true)}</details>`:''}`:''}
  ${(d.note||'').trim()?`<div class="note-box"><b>${d.source==='network'?'Source':d.source==='outscraper'?'Directions API status':'Admin answer'}</b><br>${esc(d.note)}</div>`:''}${d.updated?`<p class="hint" style="margin:8px 0 0">Updated ${d.updated}</p>`:''}`;
- secs.appendChild(sec);if(hourly&&numeric)charts.push([s,F,rows]);});
+ secs.appendChild(sec);if(hourly&&numeric)charts.push([s,F,shown]);});
 document.getElementById('kp').innerHTML=kps.length?kps.join(''):'<div class="card">Technical values are not available yet.</div>';
 const ff=rowsOf('freeflow_speed')[0],sp=rowsOf('speed'),ft=rowsOf('freeflow_time')[0],tt=rowsOf('travel'),ins=[];
 if(ff&&sp.length&&ff.value>0)ins.push(`Average speed is ${Math.round(avg(sp)/ff.value*100)}% of the free flow speed.`);
 if(ft&&tt.length){const x=avg(tt)-ft.value;ins.push(`Average travel time is ${Math.abs(x).toFixed(1)} min ${x>=0?'above':'below'} the free flow time.`)}
 if(sp.length>1){const m=sp.reduce((a,b)=>b.value<a.value?b:a);ins.push(`Slowest hour: ${pad(m.hour)}:00 at ${m.value} km/h.`)}
 if(ins.length)document.getElementById('ins').innerHTML=`<div class="card result-insights"><h3>Key insights</h3><ul class="ins">${ins.map(i=>`<li>${i}</li>`).join('')}</ul></div>`;
-charts.forEach(([s,F,rows])=>new Chart(document.getElementById('ch_'+s),{type:'bar',data:{labels:rows.map(r=>pad(r.hour)+':00'),datasets:[{data:rows.map(r=>Number(r.value)),backgroundColor:window.trafficLensColor('--teal-strong'),borderRadius:4}]},
+charts.forEach(([s,F,rows])=>new Chart(document.getElementById('ch_'+s),{type:'bar',data:{labels:rows.map(r=>r.label||pad(r.hour)+':00'),datasets:[{data:rows.map(r=>r.missing||r.value==null?null:Number(r.value)),backgroundColor:window.trafficLensColor('--teal-strong'),borderRadius:4}]},
  options:{plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,title:{display:true,text:F.unit},grid:{color:window.trafficLensColor('--chart-grid')}},x:{grid:{display:false}}}}}));
 
 // ---- one button per requested service

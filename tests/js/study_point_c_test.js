@@ -2,7 +2,7 @@ const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
 
-const template = fs.readFileSync('templates/study.html', 'utf8');
+const template = fs.readFileSync('templates/client/study.html', 'utf8');
 const start = template.indexOf('  function refreshSavedPointCs() {');
 const end = template.indexOf('  async function solve()', start);
 assert(start >= 0 && end > start, 'Point C refresh helper was not found in study.html');

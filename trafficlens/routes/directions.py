@@ -102,6 +102,7 @@ def confirm_request_directions(rid):
                 "outscraper_job_id": job_id,
                 "directions_result": result,
             }
+            data["travel"].update(directions_svc.interval_payload(result, "travel_minutes"))
         if "speed" in requested_services:
             data["speed"] = {
                 "rows": [{"hour": item["hour"], "value": item["speed_kmh"]} for item in hourly],
@@ -111,6 +112,7 @@ def confirm_request_directions(rid):
                 "outscraper_job_id": job_id,
                 "directions_result": result,
             }
+            data["speed"].update(directions_svc.interval_payload(result, "speed_kmh"))
         volumes_svc._save_volume_lanes_service(data, requested_services, volume_workflow["lanes"])
         all_services_ready = catalog_svc._all_requested_services_ready(requested_services, data)
         d.execute(
@@ -165,6 +167,7 @@ def confirm_request_directions(rid):
             "outscraper_job_id": job_id,
             "directions_result": result,
         }
+        data["travel"].update(directions_svc.interval_payload(result, "travel_minutes"))
     if "speed" in requested_services:
         data["speed"] = {
             "rows": [{"hour": item["hour"], "value": item["speed_kmh"]} for item in hourly],
@@ -174,6 +177,7 @@ def confirm_request_directions(rid):
             "outscraper_job_id": job_id,
             "directions_result": result,
         }
+        data["speed"].update(directions_svc.interval_payload(result, "speed_kmh"))
     all_services_ready = catalog_svc._all_requested_services_ready(requested_services, data)
     now = common_svc._timestamp_now()
     d = db()

@@ -375,17 +375,17 @@ def export_result_excel(rid):
     exports_svc._style_excel_sheet(summary)
 
     details = workbook.create_sheet("Service Details")
-    details.append(["Service", "Hour", "Value", "Tolerance", "Unit", "Source", "Notes", "Updated"])
+    split = any(exports_svc.is_split(result_request["data"].get(s, {})) for s in result_request["services"])
+    details.append(["Service", "Hour / interval" if split else "Hour", "Value", "Tolerance", "Unit", "Source", "Notes", "Updated"])
     forms = catalog_svc.forms_catalog()
     for service in result_request["services"]:
         definition = forms.get(service, {})
         saved = result_request["data"].get(service, {})
-        rows = saved.get("rows") or []
+        rows = exports_svc.service_rows(saved)
         if rows:
             for service_row in rows:
-                hour = service_row.get("hour")
-                hour_label = f"{int(hour):02d}:00-{int(hour) + 1:02d}:00" if hour is not None else ""
-                value = service_row.get("value")
+                hour_label = exports_svc.hour_label(service_row)
+                value = "Missing data" if service_row.get("missing") else service_row.get("value")
                 if isinstance(value, bool):
                     value = exports_svc._excel_safe_text(value)
                 elif not isinstance(value, (int, float)):
@@ -395,7 +395,7 @@ def export_result_excel(rid):
                     tolerance = exports_svc._excel_safe_text(tolerance)
                 details.append([
                     exports_svc._excel_safe_text(SERVICES.get(service, service)), hour_label, value, tolerance,
-                    exports_svc._excel_safe_text(definition.get("unit", "")),
+                    exports_svc._excel_safe_text(exports_svc.row_unit(service, saved, definition.get("unit", ""))),
                     exports_svc._excel_safe_text(
                         "Road network" if saved.get("source") == "network"
                         else "MATLAB" if saved.get("source") == "matlab"
@@ -416,6 +416,19 @@ def export_result_excel(rid):
                 exports_svc._excel_safe_text(saved.get("note") or ""), exports_svc._excel_safe_text(saved.get("updated") or ""),
             ])
     exports_svc._style_excel_sheet(details)
+    if split:
+        # The same results added up per hour, next to the interval rows above.
+        hourly_sheet = workbook.create_sheet("Hourly Summary")
+        hourly_sheet.append(["Service", "Hour", "Value", "Tolerance", "Unit"])
+        for service in result_request["services"]:
+            saved = result_request["data"].get(service, {})
+            if not exports_svc.is_split(saved):
+                continue
+            for hourly_row in saved.get("rows") or []:
+                hourly_sheet.append([exports_svc._excel_safe_text(SERVICES.get(service, service)), exports_svc.hour_label(hourly_row),
+                                     hourly_row.get("value"), hourly_row.get("tolerance"),
+                                     exports_svc._excel_safe_text(forms.get(service, {}).get("unit", ""))])
+        exports_svc._style_excel_sheet(hourly_sheet)
     if session.get("role") == "admin" and "volumes" in result_request["services"]:
         volume_rows = volumes_svc._volume_input_rows(rid)
         if volume_rows:

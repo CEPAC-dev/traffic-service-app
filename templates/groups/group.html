@@ -69,7 +69,7 @@ document.getElementById('tmApprove')?.addEventListener('click',e=>{if(confirm('R
  const request=async(method,url,body)=>{try{const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(body||{}),cache:'no-store'});let data=null;try{data=await r.json()}catch(e){}return{ok:r.ok,status:r.status,data}}catch(e){return{ok:false,status:0,data:{error:e.message}}}};
  const gv=GroupVolumes.create(request),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  let states=[],polling=false,pollAgain=false,actionBusy=false,lastRefresh=0;const typed={},renderedRows=new Map();
- const volumeOf=s=>{const h=s.volumes&&s.volumes.result&&s.volumes.result.hourly;return h&&h.length?Math.round(h.reduce((t,i)=>t+Number(i.value),0)):null};
+ const volumeOf=s=>{const r=s.volumes&&s.volumes.result,h=r&&((r.intervals&&r.intervals.length)?r.intervals:r.hourly);return h&&h.length?Math.round(h.reduce((t,i)=>t+Number(i.value),0)):null};
  function render(){
   const by=Object.fromEntries(states.map(s=>[s.id,s]));
   children.forEach(c=>{const s=by[c.id]||{},st=GroupVolumes.stage(s),locked=s.volumes&&['running','ready_for_review','sent'].includes(s.volumes.status);

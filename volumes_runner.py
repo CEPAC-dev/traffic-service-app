@@ -205,19 +205,36 @@ def purge_stale_runs(referenced_paths, max_age_days, now=None):
     return removed
 
 
+def is_slot_rows(rows):
+    """True when the rows are intervals of the study period (each has a `minute`), not whole hours."""
+    return isinstance(rows, list) and bool(rows) and all(isinstance(row, dict) and "minute" in row for row in rows)
+
+
 def _normalize_rows(request_id, rows):
+    """Rows are either one per whole study hour ({"hour": 0-23}) or one per interval of the study period
+    ({"minute": 0-1439}, the minute of the day the interval starts). The model treats every row on its own,
+    so an interval row is simply a row with that interval's speed; the Hour column of the workbook carries
+    the minute for interval rows."""
     if isinstance(request_id, bool) or not isinstance(request_id, int) or request_id <= 0:
         raise ValueError("A valid request ID is required for the MATLAB input.")
     if not isinstance(rows, list) or not rows:
         raise ValueError("At least one hourly input row is required.")
 
+    slot_mode = is_slot_rows(rows)
+    if not slot_mode and any(isinstance(row, dict) and "minute" in row for row in rows):
+        raise ValueError("Volume input rows must be either all hours or all intervals.")
     normalized = []
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("Each volume input row must be an object.")
-        hour = row.get("hour")
-        if isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23:
-            raise ValueError("Each volume input must have a valid study hour.")
+        if slot_mode:
+            hour = row.get("minute")
+            if isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 1439:
+                raise ValueError("Each volume input must have a valid interval start.")
+        else:
+            hour = row.get("hour")
+            if isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23:
+                raise ValueError("Each volume input must have a valid study hour.")
         lanes = _finite_number(row.get("lanes"), "Lanes")
         freeflow_speed = _finite_number(row.get("freeflow_speed"), "Free Flow Speed")
         actual_speed = _finite_number(row.get("actual_speed"), "Actual Speed")
@@ -225,9 +242,9 @@ def _normalize_rows(request_id, rows):
             raise ValueError("Lanes and speeds must be greater than zero.")
         normalized.append((request_id, lanes, freeflow_speed, actual_speed))
 
-    hours = [row["hour"] for row in rows]
+    hours = [row["minute" if slot_mode else "hour"] for row in rows]
     if len(hours) != len(set(hours)):
-        raise ValueError("Each selected study hour must have exactly one actual speed.")
+        raise ValueError("Each selected study " + ("interval" if slot_mode else "hour") + " must have exactly one actual speed.")
     ordered_inputs = sorted(zip(hours, normalized), key=lambda item: item[0])
     return [row for _, row in ordered_inputs], [hour for hour, _ in ordered_inputs]
 
@@ -280,7 +297,7 @@ def _rows_match_after_excel_round_trip(expected_rows, actual_rows):
     return True
 
 
-def _read_result_workbook(output_path, request_id, expected_rows, expected_hours):
+def _read_result_workbook(output_path, request_id, expected_rows, expected_hours, slot_mode=False):
     result_book = load_workbook(output_path, read_only=True, data_only=True)
     try:
         if "Volumes" not in result_book.sheetnames:
@@ -334,10 +351,13 @@ def _read_result_workbook(output_path, request_id, expected_rows, expected_hours
             tolerance = _finite_number(
                 values[header_indexes["rmse tolerance"]], "RMSE tolerance"
             )
-            outputs.append({"hour": hour, "value": volume, "tolerance": tolerance})
+            if slot_mode:
+                outputs.append({"minute": hour, "hour": hour // 60, "value": volume, "tolerance": tolerance})
+            else:
+                outputs.append({"hour": hour, "value": volume, "tolerance": tolerance})
 
-        if [row["hour"] for row in outputs] != expected_hours:
-            raise RuntimeError("MATLAB output does not match the requested study hours.")
+        if [row["minute" if slot_mode else "hour"] for row in outputs] != expected_hours:
+            raise RuntimeError("MATLAB output does not match the requested study " + ("intervals." if slot_mode else "hours."))
         return outputs
     finally:
         result_book.close()
@@ -346,6 +366,7 @@ def _read_result_workbook(output_path, request_id, expected_rows, expected_hours
 def find_existing_volume_result(request_id, rows, client_id):
     """Return a saved result only when its input and output match this request exactly."""
     normalized, hours = _normalize_rows(request_id, rows)
+    slot_mode = is_slot_rows(rows)
     run_dir = request_run_dir(client_id, request_id)
     if not run_dir.is_dir():
         return None
@@ -384,15 +405,16 @@ def find_existing_volume_result(request_id, rows, client_id):
             if not _rows_match_after_excel_round_trip(expected_rows, actual_rows):
                 continue
             outputs = _read_result_workbook(
-                result_path, request_id, normalized, hours
+                result_path, request_id, normalized, hours, slot_mode
             )
-            return {
+            found = {
                 "request_id": request_id,
-                "hourly": outputs,
                 "input_workbook": str(input_path),
                 "result_workbook": str(result_path),
                 "reused_existing_result": True,
             }
+            found.update({"slots": outputs, "slot_mode": True} if slot_mode else {"hourly": outputs})
+            return found
         except (OSError, ValueError, RuntimeError):
             continue
     return None
@@ -448,6 +470,7 @@ def prepare_volume_run(request_id, rows, client_id):
         "request_id": request_id,
         "client_id": client_id,
         "hours": hours,
+        "slot_mode": is_slot_rows(rows),
         "normalized_rows": normalized,
         "input_workbook": str(workbook_path),
         "result_workbook": str(output_path),
@@ -472,18 +495,21 @@ def run_prepared_volume_estimation(prepared_run):
         raise RuntimeError("MATLAB completed without creating the volume results workbook.")
 
     expected_hours = prepared_run["hours"]
+    slot_mode = bool(prepared_run.get("slot_mode"))
     outputs = _read_result_workbook(
         output_path,
         prepared_run["request_id"],
         prepared_run["normalized_rows"],
         expected_hours,
+        slot_mode,
     )
-    return {
+    finished = {
         "request_id": prepared_run["request_id"],
-        "hourly": outputs,
         "input_workbook": str(workbook_path),
         "result_workbook": str(output_path),
     }
+    finished.update({"slots": outputs, "slot_mode": True} if slot_mode else {"hourly": outputs})
+    return finished
 
 
 def run_volume_estimation(request_id, rows, client_id):

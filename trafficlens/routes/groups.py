@@ -297,7 +297,8 @@ def export_group_excel(gid):
     exports_svc._style_excel_sheet(links_sheet)
 
     details = workbook.create_sheet("Service Details")
-    details.append(["Link", "Period", "Time range", "Service", "Hour", "Value", "Tolerance", "Unit", "Source", "Notes"])
+    split = any(exports_svc.is_split(c["data"].get(name, {})) for c in children if c["status"] != "Rejected" for name in c["services"])
+    details.append(["Link", "Period", "Time range", "Service", "Hour / interval" if split else "Hour", "Value", "Tolerance", "Unit", "Source", "Notes"])
     for c in children:
         if c["status"] == "Rejected":
             continue
@@ -307,11 +308,11 @@ def export_group_excel(gid):
             source = ("Road network" if saved.get("source") == "network" else "MATLAB" if saved.get("source") == "matlab"
                       else f"Shared from REQ-{saved.get('shared_from')} (same link)" if saved.get("source") == "shared"
                       else "Admin" if (saved.get("rows") or saved.get("note")) else "")
-            rows = saved.get("rows") or [{}]
+            rows = exports_svc.service_rows(saved) or [{}]
+            unit = exports_svc.row_unit(service, saved, unit)
             for service_row in rows:
-                hour = service_row.get("hour")
-                hour_label = f"{int(hour):02d}:00-{int(hour) + 1:02d}:00" if hour is not None else ""
-                value = service_row.get("value")
+                hour_label = exports_svc.hour_label(service_row)
+                value = "Missing data" if service_row.get("missing") else service_row.get("value")
                 if value is not None and not isinstance(value, (int, float)) or isinstance(value, bool):
                     value = exports_svc._excel_safe_text(value)
                 tol = service_row.get("tolerance")
@@ -322,6 +323,23 @@ def export_group_excel(gid):
                                 exports_svc._excel_safe_text(unit), exports_svc._excel_safe_text(source),
                                 exports_svc._excel_safe_text(saved.get("note") or "") if admin_view else ""])
     exports_svc._style_excel_sheet(details)
+    if split:
+        # The same results added up per hour, next to the interval rows above.
+        hourly_sheet = workbook.create_sheet("Hourly Summary")
+        hourly_sheet.append(["Link", "Period", "Service", "Hour", "Value", "Tolerance", "Unit"])
+        for c in children:
+            if c["status"] == "Rejected":
+                continue
+            for name in c["services"]:
+                saved = c["data"].get(name, {})
+                if not exports_svc.is_split(saved):
+                    continue
+                for hourly_row in saved.get("rows") or []:
+                    hourly_sheet.append([f"Link {c['link_no']}", exports_svc._excel_safe_text(c.get("period_label") or ""),
+                                         exports_svc._excel_safe_text(SERVICES.get(name, name)), exports_svc.hour_label(hourly_row),
+                                         hourly_row.get("value"), hourly_row.get("tolerance"),
+                                         exports_svc._excel_safe_text((forms.get(name) or {}).get("unit", ""))])
+        exports_svc._style_excel_sheet(hourly_sheet)
 
     if admin_view:
         volume_rows = []

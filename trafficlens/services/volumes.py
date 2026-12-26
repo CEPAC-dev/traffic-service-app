@@ -57,6 +57,11 @@ def _sync_volume_actual_speeds(request_id):
                 target[key] = item[key]
                 changed = True
 
+    if directions_result.get("intervals") and actual_result.get("intervals") != directions_result["intervals"]:
+        actual_result["intervals"] = directions_result["intervals"]
+        actual_result["interval_minutes"] = directions_result.get("interval_minutes")
+        changed = True
+
     services = set(json.loads(request_row["services"] or "[]"))
     request_data = json.loads(request_row["data"] or "{}")
     if "speed" in services:
@@ -67,6 +72,9 @@ def _sync_volume_actual_speeds(request_id):
             target = actual_hourly.setdefault(hour, {"hour": hour})
             if target.get("speed_kmh") != item["value"]:
                 target["speed_kmh"] = item["value"]
+                # An hourly speed typed in by hand no longer matches the measured intervals: run by the hour.
+                actual_result.pop("intervals", None)
+                actual_result.pop("interval_minutes", None)
                 changed = True
 
     requested_hours = sorted(set(json.loads(request_row["hours"] or "[]")))
@@ -208,13 +216,92 @@ def _evaluate_volume_freeflow(request_id):
     return validation["is_valid"]
 
 
+def interval_slots(actual_result, requested_hours):
+    """The measured intervals of the study period when the model can run on them, otherwise None (run by the hour).
+
+    That needs the study split into intervals shorter than an hour, every interval with a usable speed (an interval
+    with no data is not guessed), and every requested hour covered by at least one interval."""
+    slots = actual_result.get("intervals") or []
+    if not slots or int(actual_result.get("interval_minutes") or 60) >= 60:
+        return None
+    for slot in slots:
+        try:
+            if slot.get("missing") or not (math.isfinite(float(slot["speed_kmh"])) and float(slot["speed_kmh"]) > 0):
+                return None
+            int(slot["minute"])
+        except (KeyError, TypeError, ValueError):
+            return None
+    if not set(requested_hours) <= {slot["hour"] for slot in slots}:
+        return None
+    return sorted(slots, key=lambda slot: slot["minute"])
+
+
+def interval_note(actual_result):
+    """Why a study split into intervals was still calculated by the hour, or None."""
+    slots = actual_result.get("intervals") or []
+    missing = [slot for slot in slots if slot.get("missing")]
+    if int(actual_result.get("interval_minutes") or 60) < 60 and missing:
+        return (f"{len(missing)} of {len(slots)} intervals have no speed data ({', '.join(s['label'] for s in missing)}), "
+                "so Traffic volumes were calculated by the hour.")
+    return None
+
+
+def _assemble_interval_result(raw, actual_result, requested_hours):
+    """Turn the model's answer per interval into the result: every interval, and the hours made from them.
+
+    The model gives a flow rate (vehicles per hour) for each interval's speed. An interval's volume is that
+    rate over the interval's length, so the intervals of an hour add up to the hour's volume. An hour's rate
+    is the average of the rates of its intervals."""
+    length = int(actual_result.get("interval_minutes") or 60)
+    meta = {item["minute"]: item for item in actual_result.get("intervals", [])}
+    intervals = []
+    for slot in raw["slots"]:
+        info = meta.get(slot["minute"], {})
+        minutes = info.get("minutes") or length
+        intervals.append({
+            "minute": slot["minute"], "hour": slot["hour"], "label": info.get("label"), "minutes": minutes,
+            "speed_kmh": info.get("speed_kmh"), "rate_vph": slot["value"], "tolerance_vph": slot["tolerance"],
+            "value": slot["value"] * minutes / 60, "tolerance": slot["tolerance"] * minutes / 60,
+        })
+    by_hour = {}
+    for item in intervals:
+        by_hour.setdefault(item["hour"], []).append(item)
+    overall = lambda key: sum(item[key] for item in intervals) / len(intervals)
+    hourly = [
+        {"hour": hour,
+         "value": sum(i["rate_vph"] for i in by_hour[hour]) / len(by_hour[hour]) if hour in by_hour else overall("rate_vph"),
+         "tolerance": sum(i["tolerance_vph"] for i in by_hour[hour]) / len(by_hour[hour]) if hour in by_hour else overall("tolerance_vph")}
+        for hour in requested_hours
+    ]
+    result = {key: value for key, value in raw.items() if key not in ("slots", "slot_mode")}
+    result.update(hourly=hourly, intervals=intervals, interval_minutes=length)
+    return result
+
+
+def volume_in_period(volume_data):
+    """Vehicles counted over the whole study period from an approved Traffic volumes service, or None.
+
+    When the study was split into intervals this is the sum of the intervals' volumes. Older results, and
+    studies split by the hour, add up the hourly volumes as before."""
+    rows = (volume_data or {}).get("interval_rows") or (volume_data or {}).get("rows") or []
+    values = [row.get("value") for row in rows if isinstance(row, dict)]
+    if not values or any(not isinstance(v, (int, float)) for v in values):
+        return None
+    return sum(values)
+
+
 def _volume_result_warnings(result):
     """Plain-language checks the admin sees before approving MATLAB output."""
     lanes = ((result.get("inputs") or {}).get("lanes")) or None
     warnings = []
-    for item in result.get("hourly", []):
-        label = f"{int(item['hour']):02d}:00"
-        value, tolerance = item["value"], item.get("tolerance")
+    note = (result.get("inputs") or {}).get("interval_note")
+    if note:
+        warnings.append(note)
+    checked = result.get("intervals") or [dict(item, rate_vph=item["value"], tolerance_vph=item.get("tolerance"),
+                                                label=f"{int(item['hour']):02d}:00") for item in result.get("hourly", [])]
+    for item in checked:
+        label = item.get("label") or f"{int(item['hour']):02d}:00"
+        value, tolerance = item["rate_vph"] if "rate_vph" in item else item["value"], item.get("tolerance_vph", item.get("tolerance"))
         if value < 0:
             warnings.append(f"{label}: the estimated volume is negative.")
         elif value == 0:
@@ -301,9 +388,18 @@ def _start_volume_calculation(request_id):
         db().commit()
         return False
 
+    # The study is split into intervals shorter than an hour: the model runs on every interval's own speed.
+    slots = interval_slots(actual_result, requested_hours)
+    if slots:
+        rows = [{"minute": int(slot["minute"]), "lanes": workflow["lanes"], "freeflow_speed": workflow["freeflow_speed"],
+                 "actual_speed": slot["speed_kmh"]} for slot in slots]
+
     existing_result = volumes_runner.find_existing_volume_result(request_id, rows, request_row["user_id"])
     if existing_result:
         request_data = json.loads(request_row["data"] or "{}")
+        if existing_result.get("slot_mode"):
+            existing_result = _assemble_interval_result(existing_result, actual_result, requested_hours)
+        note = None if slots else interval_note(actual_result)
         existing_result["inputs"] = {
         "lanes": workflow["lanes"],
         "freeflow_speed": workflow["freeflow_speed"],
@@ -313,6 +409,11 @@ def _start_volume_calculation(request_id):
         ],
         "freeflow_context": (request_data.get("volumes") or {}).get("freeflow_context"),
         }
+        if slots:
+            existing_result["inputs"]["actual_speed_by_interval"] = [
+                {"minute": slot["minute"], "label": slot.get("label"), "speed_kmh": slot["speed_kmh"]} for slot in slots]
+        if note:
+            existing_result["inputs"]["interval_note"] = note
         existing_result["warnings"] = _volume_result_warnings(existing_result)
         db().execute(
         "UPDATE volumes_workflows SET status='ready_for_review', result_json=?, "
@@ -399,7 +500,10 @@ def _run_volume_calculation(request_id, prepared_run):
                 raise ValueError("The volume workflow or source request no longer exists.")
             actual_result = json.loads(workflow["actual_result_json"] or "{}")
             actual_by_hour = {item["hour"]: item for item in actual_result.get("hourly", [])}
+            requested_hours = sorted(set(json.loads(request_row["hours"] or "[]")))
             result = volumes_runner.run_prepared_volume_estimation(prepared_run)
+            if result.get("slot_mode"):
+                result = _assemble_interval_result(result, actual_result, requested_hours)
             request_data = json.loads(request_row["data"] or "{}")
             freeflow_context = (request_data.get("volumes") or {}).get("freeflow_context")
             result["inputs"] = {
@@ -407,10 +511,16 @@ def _run_volume_calculation(request_id, prepared_run):
                 "freeflow_speed": workflow["freeflow_speed"],
                 "actual_speed_by_hour": [
                     {"hour": hour, "speed_kmh": actual_by_hour[hour]["speed_kmh"]}
-                    for hour in prepared_run["hours"]
+                    for hour in requested_hours
                 ],
                 "freeflow_context": freeflow_context,
             }
+            if result.get("intervals"):
+                result["inputs"]["actual_speed_by_interval"] = [
+                    {"minute": item["minute"], "label": item["label"], "speed_kmh": item["speed_kmh"]}
+                    for item in result["intervals"]]
+            elif interval_note(actual_result):
+                result["inputs"]["interval_note"] = interval_note(actual_result)
             result["warnings"] = _volume_result_warnings(result)
             db().execute(
                 "UPDATE volumes_workflows SET status='ready_for_review', result_json=?, workbook_path=?, "

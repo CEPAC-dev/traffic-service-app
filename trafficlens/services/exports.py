@@ -55,3 +55,29 @@ def _style_excel_sheet(sheet):
         column_letter = column[0].column_letter
         width = max((len(str(cell.value or "")) for cell in column), default=10)
         sheet.column_dimensions[column_letter].width = min(max(width + 2, 14), 48)
+
+
+# ---- results split by the interval the client chose (see directions.interval_payload and volumes approval)
+
+def hour_label(row):
+    """'07:00-08:00' for an hourly row, the interval's own label ('07:15\u201307:30') for an interval row."""
+    if row.get("label"):
+        return row["label"]
+    hour = row.get("hour")
+    return f"{int(hour):02d}:00-{int(hour) + 1:02d}:00" if hour is not None else ""
+
+
+def service_rows(saved):
+    """The rows of one saved service: every interval when the study was split into intervals, else every hour."""
+    return saved.get("interval_rows") or saved.get("rows") or []
+
+
+def is_split(saved):
+    return bool(saved.get("interval_rows"))
+
+
+def row_unit(service, saved, unit):
+    """Traffic volumes per interval are vehicles in that interval, not a rate per hour."""
+    if service == "volumes" and is_split(saved):
+        return f"veh per {saved.get('interval_minutes')} min"
+    return unit

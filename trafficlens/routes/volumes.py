@@ -377,7 +377,7 @@ def confirm_volumes_result(rid):
     requested_hours = sorted(set(json.loads(row["hours"] or "[]")))
     if [item.get("hour") for item in outputs] != requested_hours:
         return jsonify(error="The MATLAB result does not match the requested hours. Recalculate before sending."), 409
-    if any(item.get("value") is None or item["value"] < 0 for item in outputs):
+    if any(item.get("value") is None or item["value"] < 0 for item in outputs + (result.get("intervals") or [])):
         return jsonify(error="The MATLAB result contains a negative volume. Check the inputs and recalculate before sending."), 409
     data = json.loads(row["data"] or "{}")
     volume_data = {
@@ -389,6 +389,15 @@ def confirm_volumes_result(rid):
         "source": "matlab",
         "updated": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
+    if result.get("intervals"):
+        # The study was split into intervals: the client gets every interval next to the hourly rows.
+        volume_data["interval_minutes"] = result.get("interval_minutes")
+        volume_data["interval_rows"] = [
+            {"hour": item["hour"], "minute": item["minute"], "label": item["label"], "minutes": item["minutes"],
+             "value": int(math.floor(item["value"] + 0.5)), "rate_vph": int(math.floor(item["rate_vph"] + 0.5)),
+             "tolerance": round(item["tolerance"], 1)}
+            for item in result["intervals"]
+        ]
     freeflow_context = result.get("inputs", {}).get("freeflow_context")
     if freeflow_context:
         volume_data["freeflow_context"] = freeflow_context

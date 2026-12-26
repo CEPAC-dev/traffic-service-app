@@ -129,7 +129,9 @@ def _link_volumes(children):
         status = flow["status"] if flow else "missing"
         volume = None
         if flow and flow["status"] in READY_VOLUME_STATUSES and flow["result_json"]:
-            hourly = (json.loads(flow["result_json"]) or {}).get("hourly") or []
+            saved = json.loads(flow["result_json"]) or {}
+            # A study split into intervals counts the vehicles of every interval; older results add up the hours.
+            hourly = saved.get("intervals") or saved.get("hourly") or []
             if hourly:
                 volume = sum(float(item["value"]) for item in hourly)
         rows.append({"link_no": number, "request_id": child["id"], "volume_status": status, "volume": volume})

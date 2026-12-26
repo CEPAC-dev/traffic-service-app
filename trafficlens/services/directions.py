@@ -6,7 +6,7 @@ import outscraper_integration as outscraper
 import sqlite3
 from flask import abort
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from trafficlens.config import SERVICES
+from trafficlens.config import DATA_INTERVALS, SERVICES
 from trafficlens.db import db
 from trafficlens.runtime import flask_app
 from trafficlens.services import catalog as catalog_svc
@@ -339,10 +339,14 @@ def _extract_request_directions_result(job_id):
     config_row = db().execute("SELECT config_json FROM outscraper_jobs WHERE id=?", (job_id,)).fetchone()
     config = json.loads(config_row["config_json"])
     context = config["trafficlens_request"]
+    # The Scraper answers A to C, but every result is worked out at the request's saved A to B distance only.
+    if abs(float(context["road_ab_meters"]) - float(source["road_km"]) * 1000) > 1:
+        raise ValueError("The A-to-B distance of this Scraper job does not match the request, so no result was extracted.")
     start_timestamp, end_timestamp = config["departure_time"], config["finish_time"]
     response = json.loads(route["raw_response_json"])
     records = list(_flatten_provider_records(response.get("data")))
     values_by_hour = {}
+    samples = []
     timezone = ZoneInfo(context["timezone"])
     for record in records:
         try:
@@ -356,6 +360,7 @@ def _extract_request_directions_result(job_id):
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
         values_by_hour.setdefault(hour, []).append(elapsed_seconds)
+        samples.append((timestamp, elapsed_seconds))
     requested_hours = sorted({
         int(hour) for hour in source["hours"] if str(hour).isdigit() and 0 <= int(hour) <= 23
     })
@@ -382,6 +387,8 @@ def _extract_request_directions_result(job_id):
             "reused_observation": not bool(hour_values),
         })
     mean_seconds = fallback_seconds
+    interval_minutes = _interval_minutes(config.get("interval"))
+    intervals = _interval_results(samples, start_timestamp, end_timestamp, interval_minutes, timezone, distance_meters)
     result = {
         "route": "A → B",
         "point_a": context["point_a"],
@@ -391,6 +398,9 @@ def _extract_request_directions_result(job_id):
         "time_seconds": mean_seconds,
         "speed_kmh": distance_meters / mean_seconds * 3.6,
         "hourly": hourly,
+        "interval_minutes": interval_minutes,
+        "intervals": intervals,
+        "missing_intervals": [slot["label"] for slot in intervals if slot["missing"]],
         "reused_hours": reused_hours,
         "source_request_id": workflow["request_id"],
         "outscraper_job_id": job_id,
@@ -562,6 +572,62 @@ def _outscraper_prefill_from_request(request_row, service="travel"):
     }
 
 
+def _interval_minutes(value):
+    """The spacing of the data points the client asked for; 60 (the whole hour) when it is missing or not a valid spacing."""
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return 60
+    return minutes if minutes in DATA_INTERVALS else 60
+
+
+def _interval_results(samples, start_timestamp, end_timestamp, interval_minutes, timezone, distance_meters):
+    """Speed and travel time of every interval of the study period, in the spacing the client chose.
+
+    The Directions API answers one data point every `interval_minutes`, starting at the beginning of the
+    study period; each point stands for the interval that starts there, and an interval is the average of the
+    data points inside it. An interval with no data point is Missing data: it has no value (nothing is borrowed
+    from another interval or from the hour) and it says so. Nothing is returned when the spacing is a whole
+    hour, because the hourly results already are that split."""
+    if interval_minutes >= 60 or end_timestamp <= start_timestamp:
+        return []
+    step = interval_minutes * 60
+    count = max(1, -(-(end_timestamp - start_timestamp) // step))
+    slots = []
+    for index in range(count):
+        slot_start = start_timestamp + index * step
+        slot_end = min(slot_start + step, end_timestamp)
+        values = [seconds for timestamp, seconds in samples if slot_start <= timestamp < slot_start + step]
+        local = dt.datetime.fromtimestamp(slot_start, timezone)
+        local_end = dt.datetime.fromtimestamp(slot_end, timezone)
+        seconds = sum(values) / len(values) if values else None
+        slots.append({
+            "minute": local.hour * 60 + local.minute,
+            "hour": local.hour,
+            "minutes": (slot_end - slot_start) // 60,
+            "label": f"{local:%H:%M}\u2013{local_end:%H:%M}",
+            "distance_m": distance_meters,
+            "time_seconds": seconds,
+            "travel_minutes": seconds / 60 if seconds else None,
+            "speed_kmh": distance_meters / seconds * 3.6 if seconds else None,
+            "missing": not values,
+        })
+    return slots
+
+
+def interval_payload(result, field):
+    """The per-interval rows of a Travel or Speed service, next to its hourly rows; {} when the study is not split."""
+    intervals = result.get("intervals") or []
+    if not intervals:
+        return {}
+    return {
+        "interval_minutes": result.get("interval_minutes"),
+        "interval_rows": [{"hour": item["hour"], "minute": item["minute"], "label": item["label"],
+                           "value": None if item["missing"] else round(item[field], 2), "missing": item["missing"]}
+                          for item in intervals],
+    }
+
+
 def _directions_service_data(requested_services, result, job_id):
     """Speed / Travel service payloads built from a reviewed A->C Directions result."""
     updated = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -579,6 +645,7 @@ def _directions_service_data(requested_services, result, job_id):
             "note": "Automatically extracted from the A→C Scraper response at the saved A→B road distance." + reuse_note,
             "source": "outscraper", "updated": updated,
             "outscraper_job_id": job_id, "directions_result": result,
+            **interval_payload(result, "travel_minutes"),
         }
     if "speed" in requested_services:
         payloads["speed"] = {
@@ -586,5 +653,6 @@ def _directions_service_data(requested_services, result, job_id):
             "note": "Automatically calculated as A→B distance / time and converted to km/h." + reuse_note,
             "source": "outscraper", "updated": updated,
             "outscraper_job_id": job_id, "directions_result": result,
+            **interval_payload(result, "speed_kmh"),
         }
     return payloads

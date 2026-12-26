@@ -92,7 +92,10 @@
 <span class="msg" id="volumeWorkflowAction" aria-live="polite"></span></p>
 {% if volumes_workflow.result %}<div class="tw"><table><thead><tr><th>Hour</th><th>Lanes</th><th>Free-flow speed (km/h)</th><th>Actual speed (km/h)</th><th>Estimated volume (veh/h)</th><th>RMSE tolerance</th></tr></thead><tbody>
 {% for item in volumes_workflow.result.hourly %}{% set actual=volumes_workflow.result.inputs.actual_speed_by_hour[loop.index0] %}<tr><td>{{'%02d:00'|format(item.hour)}}</td><td>{{volumes_workflow.result.inputs.lanes}}</td><td>{{'%.2f'|format(volumes_workflow.result.inputs.freeflow_speed)}}</td><td>{{'%.2f'|format(actual.speed_kmh)}}</td><td>{{(item.value + 0.5)|int}}</td><td>{{'%.1f'|format(item.tolerance)}}</td></tr>{% endfor %}
-</tbody></table></div>{% endif %}
+</tbody></table></div>
+{% if volumes_workflow.result.intervals %}<details><summary>Results for each {{volumes_workflow.result.interval_minutes}}-minute interval (the hourly rows above are made from these)</summary><div class="tw"><table><thead><tr><th>Interval</th><th>Actual speed (km/h)</th><th>Flow rate (veh/h)</th><th>Volume in the interval (veh)</th><th>RMSE tolerance (veh)</th></tr></thead><tbody>
+{% for item in volumes_workflow.result.intervals %}<tr><td>{{item.label}}</td><td>{{'%.2f'|format(item.speed_kmh)}}</td><td>{{(item.rate_vph + 0.5)|int}}</td><td>{{'%.1f'|format(item.value)}}</td><td>{{'%.1f'|format(item.tolerance)}}</td></tr>{% endfor %}
+</tbody></table></div></details>{% endif %}{% endif %}
 {% if volumes_workflow.status=='ready_for_review' and volumes_workflow.result and volumes_workflow.result.warnings %}<div class="hint" role="alert"><strong>Check before approving:</strong><ul>{% for warning in volumes_workflow.result.warnings %}<li>{{warning}}</li>{% endfor %}</ul></div>{% endif %}
 {% if volumes_workflow.status in ('ready_for_review','sent') %}<p><a class="btn alt" href="{{url_for('volumes.download_volumes_workbook',rid=r.id)}}">Download this request's volumes workbook</a></p>{% endif %}
 {% if volumes_workflow.status=='ready_for_review' %}<p><button class="btn" id="confirmVolumesResult" type="button">{% if 'speed' in r.services or 'travel' in r.services %}Approve &amp; Send All to Client{% else %}Approve &amp; Send Volumes to Client{% endif %}</button></p>{% endif %}
@@ -153,12 +156,15 @@ const apiConfirmBlock=(s,saved,sr)=>{
  const shown=Math.round(value*100)/100;
  return`<p><button type="button" class="btn use-suggested" data-value="${shown}">Confirm API value (${shown} ${unit})</button> <small class="hint">Takes the value from the Directions API response and saves it.</small></p>`;
 };
+const intervalTable=(F,saved,unit)=>{
+ const hours=saved.rows||[];
+ return`<div class="tw"><table class="ed"><thead><tr><th>Interval</th><th>${esc(F.label)}${unit}</th><th>Status</th></tr></thead><tbody>${saved.interval_rows.map(r=>`<tr><td><b>${esc(r.label)}</b></td><td>${r.missing||r.value==null?'—':esc(r.value)}</td><td>${r.missing||r.value==null?'<b>Missing data</b>':'Returned for this interval'}</td></tr>`).join('')}</tbody></table></div>${hours.length?`<details><summary>Hourly summary</summary><div class="tw"><table class="ed"><thead><tr><th>Hour</th><th>${esc(F.label)}${unit}</th></tr></thead><tbody>${hours.map(r=>`<tr><td>${pad(r.hour)}:00 to ${pad(r.hour+1)}:00</td><td>${esc(r.value)}</td></tr>`).join('')}</tbody></table></div></details>`:''}`};
 REQ.services.forEach(s=>{
- const F=FORMS[s],saved=(REQ.data||{})[s]||{},hourly=F.kind==='hourly',sr=saved.rows||[],inputType=F.value_type==='mixed'?'text':'number',unit=F.unit?` (${esc(F.unit)})`:'',directionsManaged=(Boolean(REQ.point_c)&&['travel','speed'].includes(s))||s==='volumes',directionsDisabled=directionsManaged?'disabled':'';
+ const F=FORMS[s],saved=(REQ.data||{})[s]||{},hourly=F.kind==='hourly',split=hourly&&(saved.interval_rows||[]).length>0,sr=saved.rows||[],inputType=F.value_type==='mixed'?'text':'number',unit=F.unit?` (${esc(F.unit)})`:'',directionsManaged=(Boolean(REQ.point_c)&&['travel','speed'].includes(s))||s==='volumes',directionsDisabled=directionsManaged?'disabled':'';
  const rows=hourly?REQ.hours.map(h=>{const f=sr.find(r=>r.hour===h);return{hour:h,value:f?f.value:''}}):[{value:sr[0]?sr[0].value:''}];
  const el=document.createElement('div');el.className='card svc';
  el.innerHTML=`<div class="svc-h"><h3>${SVI[s].icon} ${esc(SV[s])} ${saved.source==='network'?'<span class="pill">🗺️ From road network</span>':''}</h3><span class="b badge"></span></div><p class="hint">${esc(F.hint)}${s==='volumes'?' Calculated by MATLAB and released only after explicit review; manual entry is disabled.':directionsManaged?' Values are extracted automatically from the Scraper response; manual entry is disabled.':''}${s==='length'&&REQ.road_km?` The length of the route on the map is ${REQ.road_km} km.`:''}</p>
- ${hourly?`<div class="tw"><table class="ed"><thead><tr><th>Hour</th><th>${esc(F.label)}${unit}</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td><b>${pad(r.hour)}:00 to ${pad(r.hour+1)}:00</b></td><td><input type="${inputType}" ${inputType==='number'?'step="any"':''} ${directionsDisabled} data-i="${i}" value="${esc(r.value)}"></td></tr>`).join('')||'<tr><td colspan="2">No hours were selected for this request.</td></tr>'}</tbody></table></div>`
+ ${split?intervalTable(F,saved,unit):hourly?`<div class="tw"><table class="ed"><thead><tr><th>Hour</th><th>${esc(F.label)}${unit}</th></tr></thead><tbody>${rows.map((r,i)=>`<tr><td><b>${pad(r.hour)}:00 to ${pad(r.hour+1)}:00</b></td><td><input type="${inputType}" ${inputType==='number'?'step="any"':''} ${directionsDisabled} data-i="${i}" value="${esc(r.value)}"></td></tr>`).join('')||'<tr><td colspan="2">No hours were selected for this request.</td></tr>'}</tbody></table></div>`
   :`<label>${esc(F.label)}${unit}</label><input type="${inputType}" ${inputType==='number'?'step="any"':''} ${directionsDisabled} data-i="0" value="${esc(rows[0].value)}" style="max-width:240px">${apiConfirmBlock(s,saved,sr)}`}
  <label>Admin answer / notes for this service</label><textarea class="note" rows="3" ${directionsDisabled}>${esc(saved.note)}</textarea>
  <p class="service-save-msg msg" aria-live="polite"></p>`;
@@ -280,7 +286,9 @@ if(directionsDialog){
     <tr><th>Average speed</th><td>${Number(result.speed_kmh).toFixed(2)} km/h</td></tr>
     </tbody></table></div><details><summary>${volumeOnly?'Hourly actual speeds saved internally for MATLAB':'Hourly results used for client report'}</summary><div class="tw"><table><thead><tr><th>Hour</th><th>Distance (m)</th><th>Time (s)</th><th>Speed (km/h)</th><th>Basis</th></tr></thead><tbody>
     ${result.hourly.map(item=>`<tr><td>${pad(item.hour)}:00</td><td>${Number(item.distance_m).toFixed(1)}</td><td>${Number(item.time_seconds).toFixed(2)}</td><td>${Number(item.speed_kmh).toFixed(2)}</td><td>${item.reused_observation?'Reused available result':'Returned for this hour'}</td></tr>`).join('')}
-    </tbody></table></div></details>`;
+    </tbody></table></div></details>${(result.intervals||[]).length?`<details><summary>Results for each ${result.interval_minutes}-minute interval</summary><div class="tw"><table><thead><tr><th>Interval</th><th>Time (s)</th><th>Speed (km/h)</th><th>Basis</th></tr></thead><tbody>
+    ${result.intervals.map(item=>item.missing?`<tr><td>${esc(item.label)}</td><td>—</td><td>—</td><td><b>Missing data</b></td></tr>`:`<tr><td>${esc(item.label)}</td><td>${Number(item.time_seconds).toFixed(2)}</td><td>${Number(item.speed_kmh).toFixed(2)}</td><td>Returned for this interval</td></tr>`).join('')}
+    </tbody></table></div>${(result.missing_intervals||[]).length?`<p class="hint">No data was returned for ${result.missing_intervals.map(esc).join(', ')}. They are shown as Missing data and no value is invented for them.</p>`:''}</details>`:''}`;
   }
   confirmButton.hidden=workflow.status!=='ready'||(REQ.services.includes('volumes')&&document.getElementById('volumesWorkflow')?.dataset.renderedStatus!=='sent');
   confirmButton.dataset.jobId=workflow.job_id;
